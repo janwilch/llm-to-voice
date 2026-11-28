@@ -1,5 +1,6 @@
 #include "../helpers/EnumToString.hpp"
 #include "../helpers/FileTools.hpp"
+#include "../logging/Log.hpp"
 #include "../threading/SpscRingBuffer.hpp"
 #include "ITtsBackend.hpp"
 #include "Qwen3TtsBackend.hpp"
@@ -66,6 +67,8 @@ public:
         initParams.codec_path = codecPath.c_str();
 
         _context = qt_init(&initParams);
+        // qt_init replaces ggml's log callback on first use
+        reinstallLogCallbacks();
         if (_context == nullptr) {
             throw std::runtime_error(std::format("qt_init failed: {}", qt_last_error()));
         }

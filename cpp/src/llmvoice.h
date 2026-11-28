@@ -36,6 +36,12 @@ typedef struct {
     int ttsMode;
 } LlmvoiceConfig;
 
+/// @brief Write the log output of llmvoice, llama.cpp, ggml and qwentts.cpp to a file instead of stderr.
+/// Process wide, not per handle. The file is truncated; NULL or "" restores stderr.
+/// Call while nothing is generating, ideally before `llmvoiceCreate` to capture the model loading.
+/// @return 0 on success, non-0 otherwise, see `llmvoiceLastError`.
+LLMVOICE_API int llmvoiceSetLogFile(const char* pathUtf8);
+
 /// @brief Initialize the llmvoice backend.
 /// @return NULL on failure, see `llmvoiceLastError`.
 LLMVOICE_API LlmvoiceHandle* llmvoiceCreate(const LlmvoiceConfig*);

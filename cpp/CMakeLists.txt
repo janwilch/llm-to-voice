@@ -181,6 +181,7 @@ target_link_libraries(llmvoice-audio PUBLIC vendor::miniaudio Threads::Threads $
 # library (.so / .dll / .dylib).
 add_library(llmvoice SHARED
     src/llmvoice.cpp
+    src/logging/Log.cpp
     src/llm/Qwen3Backend.cpp
     src/tts/Qwen3TtsBackend.cpp
 )

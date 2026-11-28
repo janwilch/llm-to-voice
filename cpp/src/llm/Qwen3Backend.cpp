@@ -1,3 +1,4 @@
+#include "../logging/Log.hpp"
 #include "ILlmBackend.hpp"
 #include "Qwen3Backend.hpp"
 
@@ -11,7 +12,6 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <print>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -182,7 +182,7 @@ class Qwen3Backend : public ILlmBackend {
                 break;
         }
 
-        std::println(stderr, "decode failed: {}", reason.value_or("unknown"));
+        logLine(std::format("decode failed: {}", reason.value_or("unknown")));
         _kvUnknown = true;
         return false;
     }
@@ -194,7 +194,7 @@ class Qwen3Backend : public ILlmBackend {
         // ensure no context overrun
         const auto tokenBudget = static_cast<size_t>(llama_n_ctx(_context.get()) * 0.8);
         while (historyTokens.size() > tokenBudget && _history.size() >= 4) {
-            std::println(stderr, "history exceeds token budget {} - dropping oldest turn", historyTokens.size(), tokenBudget);
+            logLine(std::format("history exceeds token budget {} - dropping oldest turn", historyTokens.size(), tokenBudget));
             // always keep [0] = system prompt
             _history.erase(_history.begin() + 1, _history.begin() + 3);
             historyTokens = tokenize(getHistoryFormatted(addAssistant, noThink), true);

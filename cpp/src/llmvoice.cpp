@@ -1,6 +1,7 @@
 #include "llmvoice.h"
 #include "llm/ILlmBackend.hpp"
 #include "llm/Qwen3Backend.hpp"
+#include "logging/Log.hpp"
 #include "segmenter/Segmenter.hpp"
 #include "threading/BlockingQueue.hpp"
 #include "threading/SpscRingBuffer.hpp"
@@ -55,6 +56,7 @@ struct PipelineSession {
 
     void fail(std::string message) {
         std::lock_guard lock(errorMutex);
+        logLineToFile(std::format("[llmvoice] {}", message));
         if (error.empty()) {
             error = std::move(message);
         }
@@ -86,6 +88,12 @@ static void setError(std::string message) {
     lastError = std::move(message);
 }
 
+/// @brief A failure of an API call: handed to the caller and recorded in the log file.
+static void reportError(const char* message) {
+    logLineToFile(std::format("[llmvoice] {}", message));
+    setError(message);
+}
+
 /// @brief Runs `body`, converting any exception into the thread-local error, since exceptions must not cross the C ABI.
 /// @return `true` if `body` completed without throwing.
 template <typename F>
@@ -95,10 +103,10 @@ static bool guarded(F&& body) noexcept {
         return true;
     }
     catch (const std::exception& ex) {
-        setError(ex.what());
+        reportError(ex.what());
     }
     catch (...) {
-        setError("unknown error");
+        reportError("unknown error");
     }
     return false;
 }
@@ -199,6 +207,12 @@ static std::jthread startSegmenter(LlmvoiceHandle* handle, PipelineSession* sess
 }
 
 // -------------------- ABI implementation ---------------------
+
+int llmvoiceSetLogFile(const char* pathUtf8) {
+    return guarded([&] {
+        setLogFile(pathUtf8 == nullptr ? "" : pathUtf8);
+    }) ? 0 : 1;
+}
 
 LlmvoiceHandle* llmvoiceCreate(const LlmvoiceConfig* config) {
     LlmvoiceHandle* handle = nullptr;
