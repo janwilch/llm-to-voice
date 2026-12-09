@@ -19,8 +19,13 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <vector>
 
 constexpr size_t PCM_BUFFER_SECONDS = 30;
+
+static_assert(LLMVOICE_ROLE_SYSTEM == static_cast<int>(ChatRole::System));
+static_assert(LLMVOICE_ROLE_USER == static_cast<int>(ChatRole::User));
+static_assert(LLMVOICE_ROLE_ASSISTANT == static_cast<int>(ChatRole::Assistant));
 
 // ---------------------- "private" types ----------------------
 
@@ -171,6 +176,24 @@ static void cancelSession(LlmvoiceHandle* handle) {
     handle->session.reset();
 }
 
+/// @throws std::runtime_error if a session is still in progress, so the LLM history may be in use.
+static void requireNoSession(const LlmvoiceHandle* handle) {
+    if (handle->session && !isSessionDone(*handle->session)) {
+        throw std::runtime_error("the chat history is not accessible while a session is in progress");
+    }
+}
+
+/// @brief Validates and copies a message passed in by the caller.
+static ChatMessage toChatMessage(const int role, const char* contentUtf8) {
+    if (role < LLMVOICE_ROLE_SYSTEM || role > LLMVOICE_ROLE_ASSISTANT) {
+        throw std::invalid_argument(std::format("unsupported role: {}", role));
+    }
+    if (contentUtf8 == nullptr) {
+        throw std::invalid_argument("message content must not be null");
+    }
+    return { static_cast<ChatRole>(role), contentUtf8 };
+}
+
 /// @brief Replaces a finished session with a fresh one.
 /// @throws std::runtime_error if a session is still in progress.
 static PipelineSession* beginSession(LlmvoiceHandle* handle) {
@@ -260,8 +283,63 @@ int llmvoiceWarmup(const LlmvoiceHandle* handle) {
 }
 
 int llmvoiceCreateLlmContext(const LlmvoiceHandle* handle, const char *systemPromptUtf8) {
+    return llmvoiceCreateLlmContextWithHistory(handle, systemPromptUtf8, nullptr, 0);
+}
+
+int llmvoiceCreateLlmContextWithHistory(const LlmvoiceHandle* handle, const char* systemPromptUtf8,
+                                        const LlmvoiceMessage* messages, const size_t messageCount) {
     return guarded([&] {
-        handle->llmBackend->createFreshContext(systemPromptUtf8);
+        if (systemPromptUtf8 == nullptr) {
+            throw std::invalid_argument("system prompt must not be null");
+        }
+        if (messages == nullptr && messageCount > 0) {
+            throw std::invalid_argument("messages must not be null if messageCount > 0");
+        }
+
+        // validated up front, so an invalid message leaves the current context untouched
+        std::vector<ChatMessage> history;
+        history.reserve(messageCount);
+        for (size_t i = 0; i < messageCount; i++) {
+            history.push_back(toChatMessage(messages[i].role, messages[i].contentUtf8));
+        }
+
+        handle->llmBackend->createFreshContext(systemPromptUtf8, history);
+    }) ? 0 : 1;
+}
+
+int llmvoiceAddLlmMessage(const LlmvoiceHandle* handle, const int role, const char* contentUtf8) {
+    return guarded([&] {
+        requireNoSession(handle);
+        handle->llmBackend->addMessage(toChatMessage(role, contentUtf8));
+    }) ? 0 : 1;
+}
+
+int llmvoiceGetLlmMessageCount(const LlmvoiceHandle* handle, size_t* count) {
+    return guarded([&] {
+        if (count == nullptr) {
+            throw std::invalid_argument("count must not be null");
+        }
+        requireNoSession(handle);
+        *count = handle->llmBackend->messages().size();
+    }) ? 0 : 1;
+}
+
+int llmvoiceGetLlmMessage(const LlmvoiceHandle* handle, const size_t index, LlmvoiceMessage* out) {
+    return guarded([&] {
+        if (out == nullptr) {
+            throw std::invalid_argument("out must not be null");
+        }
+        requireNoSession(handle);
+
+        const auto messages = handle->llmBackend->messages();
+        if (index >= messages.size()) {
+            throw std::out_of_range(std::format("message index {} out of range ({} messages)", index, messages.size()));
+        }
+
+        *out = {
+            .role = static_cast<int>(messages[index].role),
+            .contentUtf8 = messages[index].content.c_str()
+        };
     }) ? 0 : 1;
 }
 

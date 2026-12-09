@@ -41,7 +41,7 @@ class Qwen3Backend : public ILlmBackend {
     llama_batch _batch{};
 
     // state
-    std::vector<std::pair<std::string, std::string>> _history; // [(role, content)]
+    std::vector<ChatMessage> _history; // [0] = system prompt
     std::vector<llama_token> _committed; // what's actually in KV seq 0, positions [0, size())
     bool _kvUnknown = false; // e.g. after unsuccessful decode
 
@@ -53,7 +53,7 @@ class Qwen3Backend : public ILlmBackend {
         messages.reserve(_history.size());
         for (auto&& [role, content] : _history) {
             messages.push_back({
-                .role = role.c_str(),
+                .role = chatRoleName(role),
                 .content = content.c_str()});
         }
 
@@ -193,10 +193,8 @@ class Qwen3Backend : public ILlmBackend {
 
         // ensure no context overrun
         const auto tokenBudget = static_cast<size_t>(llama_n_ctx(_context.get()) * 0.8);
-        while (historyTokens.size() > tokenBudget && _history.size() >= 4) {
-            logLine(std::format("history exceeds token budget {} - dropping oldest turn", historyTokens.size(), tokenBudget));
-            // always keep [0] = system prompt
-            _history.erase(_history.begin() + 1, _history.begin() + 3);
+        while (historyTokens.size() > tokenBudget && dropOldestExchange(_history)) {
+            logLine(std::format("history of {} tokens exceeds token budget {} - dropped oldest exchange", historyTokens.size(), tokenBudget));
             historyTokens = tokenize(getHistoryFormatted(addAssistant, noThink), true);
         }
 
@@ -304,7 +302,7 @@ public:
         llama_batch_free(_batch);
     }
 
-    void createFreshContext(const std::string& systemPrompt) override {
+    void createFreshContext(const std::string& systemPrompt, const std::vector<ChatMessage>& messages) override {
         std::lock_guard lock(_ctxMutex);
 
         // wipe decoded tokens & sampler state
@@ -314,9 +312,31 @@ public:
         _committed.clear();
         _kvUnknown = false;
         _history.clear();
-        _history.emplace_back("system", systemPrompt);
+        _history.push_back({ .role = ChatRole::System, .content = systemPrompt });
+        for (const ChatMessage& message : messages) {
+            appendMessage(_history, message);
+        }
 
-        decodeAllHistory(false); // prefill the system prompt cache
+        decodeAllHistory(false); // prefill the cache
+    }
+
+    /// @copydoc ILlmBackend::addMessage
+    void addMessage(ChatMessage message) override {
+        std::lock_guard lock(_ctxMutex);
+
+        if (_history.empty()) {
+            throw std::runtime_error("create an LLM context before adding messages");
+        }
+
+        // decoded along with the next prompt
+        appendMessage(_history, std::move(message));
+    }
+
+    /// @copydoc ILlmBackend::messages
+    [[nodiscard]] std::span<const ChatMessage> messages() const override {
+        const std::span<const ChatMessage> all { _history };
+        const bool hasSystemPrompt = !all.empty() && all.front().role == ChatRole::System;
+        return all.subspan(hasSystemPrompt ? 1 : 0);
     }
 
     /// @copydoc ILlmBackend::warmup
@@ -379,13 +399,13 @@ public:
         std::lock_guard lock(_ctxMutex);
         QueueCloser closer { queue };
 
-        _history.emplace_back("user", prompt);
+        _history.push_back({ .role = ChatRole::User, .content = prompt });
 
         struct CommitReply {
             decltype(_history)& history;
             std::string content;
             ~CommitReply() {
-                history.emplace_back("assistant", std::move(content));
+                appendMessage(history, { .role = ChatRole::Assistant, .content = std::move(content) });
             }
         } reply {
             .history = _history,

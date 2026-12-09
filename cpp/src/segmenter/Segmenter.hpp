@@ -2,6 +2,7 @@
 
 #include "../threading/BlockingQueue.hpp"
 #include "Tags.hpp"
+#include "ThinkFilter.hpp"
 
 #include <algorithm>
 #include <array>
@@ -24,11 +25,11 @@ class Segmenter {
     std::string _bytes;
     /// @brief Complete UTF-8 characters, not yet think-filtered.
     std::string _utf8;
+    ThinkFilter _thinkFilter;
     /// @brief Think-filtered text, not yet split into sentences.
     std::string _text;
     /// @brief Sentences held back until `coalesceMinChars` is met.
     std::string _pending;
-    bool _inThink = false;
     /// @brief How far into `_text` the sentence scan has already rejected every candidate.
     size_t _scanned = 0;
     size_t _badByteRun = 0;
@@ -36,9 +37,9 @@ class Segmenter {
     void reset() {
         _bytes.clear();
         _utf8.clear();
+        _thinkFilter.reset();
         _text.clear();
         _pending.clear();
-        _inThink = false;
         _scanned = 0;
         _badByteRun = 0;
     }
@@ -132,44 +133,10 @@ class Segmenter {
         _bytes.erase(0, pos);
     }
 
-    /// @brief The current generation string may *end* like "... <thi", i.e. the "nk>" has not been generated yet. This returns the length of the longest suffix of `text` that is still a proper prefix of `marker`, which is the tail that cannot be emitted yet.
-    static size_t heldPrefixLength(const std::string_view text, const std::string_view marker) {
-        for (size_t size = std::min(text.size(), marker.size() - 1); size > 0; --size) {
-            if (marker.starts_with(text.substr(text.size() - size))) {
-                return size;
-            }
-        }
-
-        return 0;
-    }
-
-    /// @brief Qwen3 emits <think>...</think>, which should not make it into the final output.
+    /// @brief Moves the new characters to `_text`, without think blocks.
     void removeThinking() {
-        static constexpr std::string_view thinkStart = "<think>";
-        static constexpr std::string_view thinkEnd = "</think>";
-
-        while (!_utf8.empty()) {
-            std::string_view marker = _inThink ? thinkEnd : thinkStart;
-            const size_t markerIdx = _utf8.find(marker);
-
-            if (markerIdx == std::string::npos) {
-                // hold back what could still become the marker
-                const size_t held = heldPrefixLength(_utf8, marker);
-                if (!_inThink) {
-                    _text.append(_utf8, 0, _utf8.size() - held);
-                }
-
-                _utf8.erase(0, _utf8.size() - held);
-                return;
-            }
-
-            if (!_inThink) {
-                _text.append(_utf8, 0, markerIdx);
-            }
-
-            _utf8.erase(0, markerIdx + marker.size());
-            _inThink = !_inThink;
-        }
+        _thinkFilter.feed(_utf8, _text);
+        _utf8.clear();
     }
 
     /// @brief Checks (case-insensitively) whether `abbreviation` is the text ending at `_text[candidate]`
@@ -406,11 +373,7 @@ class Segmenter {
         _bytes.clear();
         reportBadBytes();
 
-        if (!_inThink) {
-            _text += _utf8;
-        }
-
-        _utf8.clear();
+        _thinkFilter.finish(_text);
 
         if (!emitSentences(segmentsOutQueue, config)) {
             return;

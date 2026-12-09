@@ -94,6 +94,8 @@ llmvoiceDestroy(voice);
 
 With `.ttsMode = 1` and the voicedesign talker, use `llmvoiceCreateTtsVoiceDesignContext(voice, seed, instruct)` instead.
 
+To continue a saved conversation, pass it to `llmvoiceCreateLlmContextWithHistory` as `{role, contentUtf8}` messages. `llmvoiceAddLlmMessage` appends one later, e.g. extra system information, without generating anything. Save the history with `llmvoiceGetLlmMessageCount` and `llmvoiceGetLlmMessage`.
+
 Both outputs must be polled: the TTS stalls if the text is not read. In the pipeline, a segment's text is released once the start of its audio has been polled, so text stays in sync with playback. `llmvoiceSubmitLlm` and `llmvoiceSubmitTts` run a single stage, and `llmvoiceSetSegmenterConfig` tunes how text is split before it is spoken.
 
 ## How it works
@@ -102,7 +104,8 @@ Both outputs must be polled: the TTS stalls if the text is not read. In the pipe
 // before: llmvoiceCreate (TTS mode is fixed here)
 
 llmvoiceCreateLlmContext(systemPrompt):    // fresh chat context
-  ILlmBackend.createFreshContext(systemPrompt)
+  ILlmBackend.createFreshContext(systemPrompt)   // ...WithHistory: followed by earlier messages
+llmvoiceAddLlmMessage / llmvoiceGetLlmMessage:   // append to / read the history, no generation
 llmvoiceCreateTtsBaseContext(wav, transcript) / llmvoiceCreateTtsVoiceDesignContext(seed, instruct):
   ITtsBackend.createBaseContext / createVoiceDesignContext  // speaker for following generations
 llmvoiceWarmup

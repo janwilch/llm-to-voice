@@ -265,17 +265,18 @@ inline std::string cpuShare(const double wallMs, const double cpuMs) {
 /// @brief Records wall clock, process CPU time, RSS and (where a supported GPU exists) GPU memory and utilisation.
 inline Snapshot snapshot() {
     Snapshot s;
-    s.wall = std::chrono::steady_clock::now();
+    // the GPU first: the first sample loads and initialises the GPU library, which must not count as CPU time of the measured stage
 #if defined(__linux__)
-    s.cpuSeconds = detail::processCpuSeconds();
+    s.gpu = detail::sampleGpu();
     s.rssBytes = detail::procStatusKb("VmRSS");
     s.peakRssBytes = detail::procStatusKb("VmHWM");
-    s.gpu = detail::sampleGpu();
-#elif defined(_WIN32)
     s.cpuSeconds = detail::processCpuSeconds();
-    std::tie(s.rssBytes, s.peakRssBytes) = detail::processMemory();
+#elif defined(_WIN32)
     s.gpu = detail::sampleGpu();
+    std::tie(s.rssBytes, s.peakRssBytes) = detail::processMemory();
+    s.cpuSeconds = detail::processCpuSeconds();
 #endif
+    s.wall = std::chrono::steady_clock::now();
     return s;
 }
 

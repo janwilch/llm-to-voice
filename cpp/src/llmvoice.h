@@ -52,9 +52,46 @@ LLMVOICE_API void llmvoiceDestroy(LlmvoiceHandle*);
 /// @brief Warm up the llmvoice backend (load models and run a throwaway generation).
 LLMVOICE_API int llmvoiceWarmup(const LlmvoiceHandle*);
 
+typedef enum {
+    LLMVOICE_ROLE_SYSTEM = 0,
+    LLMVOICE_ROLE_USER = 1,
+    LLMVOICE_ROLE_ASSISTANT = 2
+} LlmvoiceRole;
+
+/// @brief One message of the chat history.
+typedef struct {
+    int role; // LlmvoiceRole
+    const char* contentUtf8;
+} LlmvoiceMessage;
+
 /// @brief Create a fresh LLM context for generation.
 /// Call before submitting to LLM or pipeline.
 LLMVOICE_API int llmvoiceCreateLlmContext(const LlmvoiceHandle*, const char* systemPromptUtf8);
+
+/// @brief Like `llmvoiceCreateLlmContext`, continuing an earlier conversation.
+/// If the history exceeds the context budget, the oldest exchanges are dropped.
+/// @param messages The messages following the system prompt, oldest first. May be NULL if messageCount is 0.
+/// @return 0 on success, non-0 otherwise.
+LLMVOICE_API int llmvoiceCreateLlmContextWithHistory(const LlmvoiceHandle*, const char* systemPromptUtf8,
+                                                     const LlmvoiceMessage* messages, size_t messageCount);
+
+/// @brief Append a message to the chat history, e.g. additional system information.
+/// Nothing is generated; the LLM sees the message with the next submitted prompt.
+/// Fails while a session is in progress.
+/// @param role LlmvoiceRole
+/// @return 0 on success, non-0 otherwise.
+LLMVOICE_API int llmvoiceAddLlmMessage(const LlmvoiceHandle*, int role, const char* contentUtf8);
+
+/// @brief Number of messages in the chat history, not counting the system prompt.
+/// Fails while a session is in progress.
+/// @return 0 on success, non-0 otherwise.
+LLMVOICE_API int llmvoiceGetLlmMessageCount(const LlmvoiceHandle*, size_t* count);
+
+/// @brief Read one message of the chat history, e.g. to save the conversation. Index 0 follows the system prompt.
+/// Replies are stored without their reasoning block. Fails while a session is in progress.
+/// @param out `out->contentUtf8` is valid until the history changes (context creation, added message or submit).
+/// @return 0 on success, non-0 otherwise.
+LLMVOICE_API int llmvoiceGetLlmMessage(const LlmvoiceHandle*, size_t index, LlmvoiceMessage* out);
 
 /// @brief Create a fresh TTS context for generation in VoiceDesign mode.
 /// Call before submitting to TTS or pipeline.

@@ -247,6 +247,11 @@ add_executable(segmenter_test tests/segmenter_test.cpp)
 target_link_libraries(segmenter_test PRIVATE Threads::Threads Catch2::Catch2WithMain)
 catch_discover_tests(segmenter_test)
 
+# Header-only and model-free as well.
+add_executable(chat_history_test tests/chat_history_test.cpp)
+target_link_libraries(chat_history_test PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(chat_history_test)
+
 # Header-only and model-free, like the segmenter. dlopen (libdl) is only for
 # the optional NVML lookup; psapi gives the process memory counters on Windows.
 add_executable(benchmark_test tests/benchmark_test.cpp)
