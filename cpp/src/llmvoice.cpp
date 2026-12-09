@@ -351,7 +351,10 @@ int llmvoiceCreateTtsVoiceDesignContext(const LlmvoiceHandle* handle, const int6
 
 int llmvoiceCreateTtsBaseContext(const LlmvoiceHandle* handle, const char* wavPath, const char* transcriptPath){
     return guarded([&] {
-        handle->ttsBackend->createBaseContext(wavPath, transcriptPath);
+        if (wavPath == nullptr) {
+            throw std::invalid_argument("wavPath must not be null");
+        }
+        handle->ttsBackend->createBaseContext(wavPath, transcriptPath == nullptr ? "" : transcriptPath);
     }) ? 0 : 1;
 }
 
@@ -554,6 +557,10 @@ size_t llmvoicePollPcm(LlmvoiceHandle* handle, float* dst, const size_t maxFrame
     }
 
     return handle->session->pcmOut.read(dst, maxFrames);
+}
+
+bool llmvoiceIsThinking(const LlmvoiceHandle* handle) {
+    return handle != nullptr && handle->llmBackend->isThinking();
 }
 
  // ReSharper disable once CppUseInternalLinkage

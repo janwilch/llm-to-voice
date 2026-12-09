@@ -32,6 +32,9 @@ public:
     /// @param maxTokens The maximum number of generated response tokens.
     virtual void synthesizeToQueue(const std::string& prompt, BlockingQueue<std::string>& queue, bool noThink, int32_t maxTokens) = 0;
     
+    /// @brief Whether a running synthesis is currently generating its reasoning block. Callable from any thread.
+    [[nodiscard]] virtual bool isThinking() const = 0;
+
     /// @brief Cancels a running synthesis. Stays in effect until `resetCancel`.
     virtual void cancel() = 0;
 

@@ -17,13 +17,6 @@ find_package(Threads REQUIRED)
 
 # --- Standard dependencies ----------------------------------------------------
 include(FetchContent)
-FetchContent_Declare(
-    CLI11
-    GIT_REPOSITORY https://github.com/CLIUtils/CLI11
-    GIT_TAG v2.7.2
-)
-
-FetchContent_MakeAvailable(CLI11)
 
 # --- One ggml for the whole process -------------------------------------------
 #
@@ -208,8 +201,7 @@ target_link_options(llmvoice PRIVATE
 
 add_executable(llmvoice_cpp src/main.cpp)
 
-# psapi: process memory counters for the benchmark output on Windows
-target_link_libraries(llmvoice_cpp PRIVATE llmvoice CLI11::CLI11 llmvoice-audio $<$<PLATFORM_ID:Windows>:psapi>)
+target_link_libraries(llmvoice_cpp PRIVATE llmvoice llmvoice-audio)
 
 target_compile_definitions(
     llmvoice_cpp PRIVATE
@@ -218,7 +210,7 @@ target_compile_definitions(
 
 # --- Test dependencies --------------------------------------------------------
 #
-# Declared here, not up with CLI11, so Catch2 inherits the static/PIC settings
+# Declared here, not up top, so Catch2 inherits the static/PIC settings
 # above. Nothing outside tests/ links it: llmvoice_cpp never sees Catch2.
 FetchContent_Declare(
     Catch2

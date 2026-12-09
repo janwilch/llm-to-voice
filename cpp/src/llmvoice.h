@@ -99,6 +99,7 @@ LLMVOICE_API int llmvoiceCreateTtsVoiceDesignContext(const LlmvoiceHandle*, int6
 
 /// @brief Create a fresh TTS context for generation in Base mode.
 /// Call before submitting to TTS or pipeline.
+/// @param transcriptPath Transcript of the sample. NULL or "" = none (x-vector-only cloning, lower fidelity).
 LLMVOICE_API int llmvoiceCreateTtsBaseContext(const LlmvoiceHandle*, const char* wavPath, const char* transcriptPath);
 
 /// @brief Configure how LLM output is split into segments, from the next submit on.
@@ -134,6 +135,10 @@ LLMVOICE_API size_t llmvoicePollText(LlmvoiceHandle*, char* dstUtf8, size_t maxB
 /// Mono float32 PCM at LLMVOICE_PCM_SAMPLE_RATE, range -1.0..1.0 (0 = silence).
 /// @return Number of frames written.
 LLMVOICE_API size_t llmvoicePollPcm(LlmvoiceHandle*, float* dst, size_t maxFrames);
+
+/// @brief Returns true while the LLM is generating its reasoning block, e.g. to show a progress indicator.
+/// The reasoning itself is never returned by `pollText` in segmented modes. Callable from any thread.
+LLMVOICE_API bool llmvoiceIsThinking(const LlmvoiceHandle*);
 
 /// @brief Returns true if all generation completed and all output was polled.
 /// Once true, `llmvoiceLastError` holds the reason if a stage failed, or "" if all succeeded.

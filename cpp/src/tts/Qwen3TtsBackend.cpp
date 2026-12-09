@@ -47,7 +47,8 @@ class Qwen3TtsBackend : public ITtsBackend {
         else if (_mode == GenerationType::Base) {
             params.ref_n_samples = _refAudioSamples;
             params.ref_audio_24k = _refAudio.data();
-            params.ref_text = _transcript.c_str();
+            // no transcript selects x-vector-only cloning
+            params.ref_text = _transcript.empty() ? nullptr : _transcript.c_str();
         }
         else {
             throw std::runtime_error(std::format("unsupported mode {}", _mode));
@@ -109,7 +110,10 @@ public:
             throw std::runtime_error(wavNotExists);
         }
 
-        if (std::filesystem::exists(transcriptPath)) {
+        if (transcriptPath.empty()) {
+            _transcript.clear();
+        }
+        else if (std::filesystem::exists(transcriptPath)) {
             _transcript = readFileText(transcriptPath);
         }
         else {

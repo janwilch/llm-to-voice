@@ -15,7 +15,7 @@ public:
 
     /// @brief Sets the speaker persona for a Qwen3-TTS-Base generation.
     /// @param wavPath Path to an example audio clip. The generation will clone this voice.
-    /// @param transcriptPath Path to a transcript of the example.
+    /// @param transcriptPath Path to a transcript of the example. Empty = no transcript (x-vector-only cloning, lower fidelity).
     virtual void createBaseContext(const std::string &wavPath, const std::string &transcriptPath) = 0;
 
     /// @brief Runs a synthesis without returning anything.

@@ -44,20 +44,17 @@ The library and the CLI end up in `cpp/build/<preset>/bin/`.
 
 ### Try it
 
-Design a voice, then let the pipeline answer with it on the default audio device (run from the repo root):
+Run the chat REPL from the repo root: `cpp/build/release/bin/llmvoice_cpp`. It asks for a TTS mode and voice, then speaks every reply on the default audio device. Model logs go to `out/llmvoice.log`.
 
-```sh
-cpp/build/release/bin/llmvoice_cpp voice-design -p "Hello there. Sit down, and I will tell you about the sea." --instruct "An old man with a deep, calm voice."
-cpp/build/release/bin/llmvoice_cpp pipeline -p "Tell me a short story about a lighthouse."
-```
-
-| Subcommand | Effect |
+| Command | Effect |
 |---|---|
-| `voice-design --instruct <text> [--out-path out/voice]` | speak the prompt in the described voice (random seed per run) and save it as `sample.wav` + `transcript.txt` |
-| `pipeline [--sample-wav out/voice/sample.wav] [--sample-text out/voice/transcript.txt] [--no-think]` | answer the prompt in the cloned voice; any WAV with a matching transcript works as sample |
-| `llm-only [--skip-segmenter] [--no-think]` | run only the LLM, optionally without segmentation |
+| `/tts-mode <off\|base\|voice-design>` | `voice-design`: describe a voice; `base`: clone a WAV (transcript optional, but improves fidelity); `off`: text only |
+| `/save-voice <dir> [text]` | save the next reply (or speak `text`) as `sample.wav` + `transcript.txt`, to clone with `base` |
+| `/add-system-message <msg>`, `/clear [system prompt]`, `/history` | manage the chat history |
+| `/think <on\|off>` | reasoning before answering (off: faster first audio, lower answer quality) |
+| `/segmenter <minSentence> <minSegment>` | how LLM output is split for TTS |
 
-`--no-think` skips the model's reasoning block (faster first audio, lower answer quality).
+Ctrl+C cancels a reply; at the prompt it exits.
 
 ## Usage
 
