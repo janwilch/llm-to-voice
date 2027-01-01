@@ -31,6 +31,15 @@
       "cacheVariables": {
         "GGML_VULKAN": "ON"
       }
+    },
+    {
+      "name": "tsan",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_FLAGS": "-fsanitize=thread",
+        "CMAKE_CXX_FLAGS": "-fsanitize=thread"
+      }
     }
   ],
   "buildPresets": [
@@ -45,6 +54,25 @@
     {
       "name": "release-vulkan",
       "configurePreset": "release-vulkan"
+    },
+    {
+      "name": "tsan",
+      "configurePreset": "tsan",
+      "targets": ["pipeline_test", "segmenter_test"]
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "tsan",
+      "configurePreset": "tsan",
+      "environment": {
+        "TSAN_OPTIONS": "suppressions=${sourceDir}/tests/tsan.supp"
+      },
+      "filter": {
+        "include": { "label": "threads" }
+      },
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error" }
     }
   ]
 }

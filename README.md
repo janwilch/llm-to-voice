@@ -145,7 +145,7 @@ cpp/
 │   ├── benchmark/      timing and memory output of the CLI
 │   ├── helpers/        file and enum helpers
 │   └── main.cpp        CLI
-└── tests/              Catch2 tests
+└── tests/              Catch2 tests; the pipeline runs with fake backends, no models needed
 ```
 
 ## License

@@ -3,6 +3,7 @@
 !.idea/runConfigurations/
 
 # Project
+cpp/build/
 models/
 out/
 *.wav
