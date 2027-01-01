@@ -142,7 +142,6 @@ cpp/
 │   ├── tts/            TTS backend (qwentts.cpp)
 │   ├── segmenter/      text → speakable segments
 │   ├── threading/      blocking queue, lock-free PCM ring buffer
-│   ├── benchmark/      timing and memory output of the CLI
 │   ├── helpers/        file and enum helpers
 │   └── main.cpp        CLI
 └── tests/              Catch2 tests
@@ -163,4 +162,3 @@ pacman -S mingw-w64-clang-x86_64-{vulkan-headers,vulkan-loader,shaderc,spirv-hea
 
 - Build as described above; the output is `cpp\build\<preset>\bin\llmvoice_cpp.exe` and `llmvoice.dll`.
 - The binaries are self-contained: they need no MSYS2 DLLs at runtime, only `vulkan-1.dll` from the GPU driver (for `release-vulkan`).
-- The `[bench]` output reports GPU memory and utilisation only with an NVIDIA driver (`nvml.dll`). CPU time on Windows advances in ~15.6 ms steps, so it is only meaningful for longer stages.
