@@ -23,7 +23,7 @@ namespace {
 /// @brief Waits for another thread to get somewhere.
 /// @return `false` if that did not happen in time.
 bool eventually(const std::function<bool()>& condition) {
-    const auto deadline = std::chrono::steady_clock::now() + 10s;
+    const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + 10s;
     while (!condition()) {
         if (std::chrono::steady_clock::now() > deadline) {
             return false;
@@ -127,7 +127,7 @@ TEST_CASE("the pipeline returns the text and audio of every segment") {
     f.llm->script = { .pieces = { "One", ". T", "wo. ", "Three." } };
     REQUIRE(f.submitPipeline());
 
-    const auto output = f.drain();
+    const Fixture::Output output = f.drain();
     CHECK(output.text == "One. Two. Three.");
     CHECK(output.frames == 300);
     CHECK(output.error.empty());
@@ -157,7 +157,7 @@ TEST_CASE("tags are returned as text but not spoken") {
     f.llm->script = { .pieces = { "Hello {{smile}}. ", "{{wave}}\n", "Bye. ", "{{nod}}" } };
     REQUIRE(f.submitPipeline());
 
-    const auto output = f.drain();
+    const Fixture::Output output = f.drain();
     CHECK(output.text == "Hello {{smile}}. {{wave}} Bye. {{nod}}");
     CHECK(output.frames == 200);
     CHECK(f.tts->spoken() == Texts { "Hello.", "Bye." });
@@ -283,7 +283,7 @@ TEST_CASE("an LLM failure is reported after the text generated so far") {
     f.llm->script = { .pieces = { "One. ", "Two" }, .ending = Ending::Throw };
     REQUIRE(f.submitPipeline());
 
-    const auto output = f.drain();
+    const Fixture::Output output = f.drain();
     CHECK(output.error == "LLM generation failed: fake LLM error");
     CHECK(output.text == "One. Two.");
     CHECK(output.frames == 200);
@@ -311,7 +311,7 @@ TEST_CASE("a segmenter failure is reported and stops the LLM") {
         REQUIRE(f.submitLlm(true));
     }
 
-    const auto output = f.drain();
+    const Fixture::Output output = f.drain();
     CHECK(output.error == "segmentation failed: fake segmenter error");
     CHECK(output.text == "One.");
 
@@ -324,7 +324,7 @@ TEST_CASE("a TTS failure is reported and stops the stages before it") {
     f.tts->script = { .endingAt = 1, .ending = Ending::Throw };
     REQUIRE(f.submitPipeline());
 
-    const auto output = f.drain();
+    const Fixture::Output output = f.drain();
     CHECK(output.error == "TTS failed: fake TTS error");
     CHECK(output.text == "One. One.");
     CHECK(output.frames == 200);

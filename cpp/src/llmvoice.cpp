@@ -277,8 +277,8 @@ LlmvoiceHandle* llmvoiceCreate(const LlmvoiceConfig* config) {
         }
 
         // named, so the LLM is always loaded first: the evaluation order of function arguments is unspecified
-        auto llmBackend = createQwen3Backend(config->llmModelPath, config->llmContextSize);
-        auto ttsBackend = createQwen3TtsBackend(config->ttsTalkerPath, config->ttsCodecPath, mode);
+        std::unique_ptr<ILlmBackend> llmBackend = createQwen3Backend(config->llmModelPath, config->llmContextSize);
+        std::unique_ptr<ITtsBackend> ttsBackend = createQwen3TtsBackend(config->ttsTalkerPath, config->ttsCodecPath, mode);
         handle = createHandleWithBackends(std::move(llmBackend), std::move(ttsBackend));
     });
 
