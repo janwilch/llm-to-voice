@@ -263,6 +263,59 @@ class Qwen3Backend : public ILlmBackend {
         return piece;
     }
 
+    /// @brief Decodes filler text and samples once. Leaves the KV cache empty, the history is not affected.
+    void runWarmup() {
+        struct Raii {
+            decltype(_context)& context;
+            decltype(_sampler)& sampler;
+            decltype(_committed)& committed;
+            decltype(_kvUnknown)& kvUnknown;
+
+            ~Raii() {
+                llama_memory_clear(llama_get_memory(context.get()), true);
+                llama_sampler_reset(sampler.get());
+                committed.clear();
+                kvUnknown = true; // force rebuild next turn
+            }
+        } raii {
+            .context = _context,
+            .sampler = _sampler,
+            .committed = _committed,
+            .kvUnknown = _kvUnknown
+        };
+
+        llama_memory_clear(llama_get_memory(_context.get()), true);
+        _committed.clear();
+
+        // filler text, long enough for all chunks below
+        std::string filler;
+        for (int i = 0; i < 100; i++) {
+            filler += "The quick brown fox jumps over the lazy dog. ";
+        }
+        const std::vector<llama_token> fillerTokens = tokenize(filler, false);
+
+        // backends like Vulkan compile kernels lazily and pick different ones by batch size,
+        // e.g. mat-vec for single-token generation vs. differently tiled mat-mul for prefill - hit each size class once
+        size_t offset = 0;
+        for (const size_t chunkLen : { 1, 2, 4, 8, 16, 32, 64, 128, 256, 512 }) {
+            const size_t len = std::min({ chunkLen, static_cast<size_t>(_batchSize), fillerTokens.size() - offset });
+            if (len == 0) {
+                break;
+            }
+
+            const std::vector chunk(fillerTokens.begin() + offset, fillerTokens.begin() + offset + len);
+            if (!decode(chunk)) {
+                throw std::runtime_error("warmup decode failed");
+            }
+
+            _committed.insert(_committed.end(), chunk.begin(), chunk.end());
+            offset += len;
+        }
+
+        // exercise the sampler once too
+        llama_sampler_sample(_sampler.get(), _context.get(), -1);
+    }
+
 public:
     Qwen3Backend(const std::string& modelPath, const int32_t contextSize) {
         std::lock_guard lock(_ctxMutex);
@@ -344,55 +397,12 @@ public:
     void warmup() override {
         std::lock_guard lock(_ctxMutex);
 
-        struct Raii {
-            decltype(_context)& context;
-            decltype(_sampler)& sampler;
-            decltype(_committed)& committed;
-            decltype(_kvUnknown)& kvUnknown;
+        runWarmup();
 
-            ~Raii() {
-                llama_memory_clear(llama_get_memory(context.get()), true);
-                llama_sampler_reset(sampler.get());
-                committed.clear();
-                kvUnknown = true; // force rebuild next turn
-            }
-        } raii {
-            .context = _context,
-            .sampler = _sampler,
-            .committed = _committed,
-            .kvUnknown = _kvUnknown
-        };
-
-        llama_memory_clear(llama_get_memory(_context.get()), true);
-        _committed.clear();
-
-        // filler text, long enough for all chunks below
-        std::string filler;
-        for (int i = 0; i < 100; i++) {
-            filler += "The quick brown fox jumps over the lazy dog. ";
+        // the warmup used the KV cache: prefill it again, so the next prompt does not have to
+        if (!_history.empty()) {
+            decodeAllHistory(false);
         }
-        const std::vector<llama_token> fillerTokens = tokenize(filler, false);
-
-        // backends like Vulkan compile kernels lazily and pick different ones by batch size,
-        // e.g. mat-vec for single-token generation vs. differently tiled mat-mul for prefill - hit each size class once
-        size_t offset = 0;
-        for (const size_t chunkLen : { 1, 2, 4, 8, 16, 32, 64, 128, 256, 512 }) {
-            const size_t len = std::min({ chunkLen, static_cast<size_t>(_batchSize), fillerTokens.size() - offset });
-            if (len == 0) {
-                break;
-            }
-
-            const std::vector chunk(fillerTokens.begin() + offset, fillerTokens.begin() + offset + len);
-            if (!decode(chunk)) {
-                throw std::runtime_error("warmup decode failed");
-            }
-
-            _committed.insert(_committed.end(), chunk.begin(), chunk.end());
-            offset += len;
-        }
-
-        // exercise the sampler once too
-        llama_sampler_sample(_sampler.get(), _context.get(), -1);
     }
 
     /// @copydoc ILlmBackend::synthesizeToQueue

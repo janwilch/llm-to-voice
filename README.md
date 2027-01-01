@@ -78,11 +78,10 @@ LlmvoiceConfig config = {
 
 LlmvoiceHandle* voice = llmvoiceCreate(&config);
 
-// in this order: the warmup needs the voice, and discards what the LLM has already processed
 if (voice == NULL
-    || llmvoiceCreateTtsVoiceDesignContext(voice, 42, "An old man with a deep, calm voice.") != 0
-    || llmvoiceWarmup(voice) != 0
     || llmvoiceCreateLlmContext(voice, "You are a friendly lighthouse keeper.") != 0
+    || llmvoiceCreateTtsVoiceDesignContext(voice, 42, "An old man with a deep, calm voice.") != 0
+    || llmvoiceWarmup(voice) != 0   // needs the voice
     || llmvoiceSubmitPipeline(voice, "Hello! Who are you?", true, 1024) != 0) {   // true = no reasoning
     fprintf(stderr, "%s\n", llmvoiceLastError());
     llmvoiceDestroy(voice);

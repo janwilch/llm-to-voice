@@ -2,9 +2,9 @@
 
 // Typical call order:
 //   llmvoiceCreate
-//   llmvoiceCreateTts*Context    the voice; required before llmvoiceWarmup
-//   llmvoiceWarmup               optional, makes the first reply faster
-//   llmvoiceCreateLlmContext     the system prompt; after the warmup, which discards what the LLM has already processed
+//   llmvoiceCreateLlmContext     the system prompt
+//   llmvoiceCreateTts*Context    the voice
+//   llmvoiceWarmup               optional, makes the first reply faster; requires the voice
 //   repeat: llmvoiceSubmit*, then poll until llmvoiceIsDone
 //   llmvoiceDestroy
 //
@@ -76,8 +76,7 @@ LLMVOICE_API LlmvoiceHandle* llmvoiceCreate(const LlmvoiceConfig*);
 LLMVOICE_API void llmvoiceDestroy(LlmvoiceHandle*);
 
 /// @brief Run a throwaway generation through both models, so the first real one starts faster. Blocks until done.
-/// Requires a TTS context. Keeps the chat history, but the LLM has to process it again with the next prompt: create the LLM context afterwards.
-/// Call while no session is in progress.
+/// Requires a TTS context. The chat history is not affected. Call while no session is in progress.
 /// @return 0 on success, non-0 otherwise.
 LLMVOICE_API int llmvoiceWarmup(const LlmvoiceHandle*);
 
