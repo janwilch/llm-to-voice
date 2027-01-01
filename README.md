@@ -65,42 +65,55 @@ Ctrl+C cancels a reply; at the prompt it exits.
 
 ## Usage
 
-The whole API is in [`cpp/src/llmvoice.h`](cpp/src/llmvoice.h). A minimal pipeline run:
+The whole API is in [`cpp/src/llmvoice.h`](cpp/src/llmvoice.h), including the rules for threads, call order and errors. A minimal pipeline run, where `playAudio` and `sleepMs` stand for your own code:
 
 ```c
 LlmvoiceConfig config = {
     .llmModelPath = "models/Qwen3-4B-GGUF/Qwen3-4B-Q4_K_M.gguf",
     .llmContextSize = 8192,
-    .ttsTalkerPath = "models/Qwen3-TTS-GGUF/qwen-talker-1.7b-base-Q4_K_M.gguf",
+    .ttsTalkerPath = "models/Qwen3-TTS-GGUF/qwen-talker-1.7b-voicedesign-Q4_K_M.gguf",
     .ttsCodecPath = "models/Qwen3-TTS-GGUF/qwen-tokenizer-12hz-Q4_K_M.gguf",
-    .ttsMode = 0,   // 0 = Base (cloning), 1 = VoiceDesign; must match the talker model
+    .ttsMode = 1,   // 0 = Base (cloning), 1 = VoiceDesign; must match the talker model
 };
 
-LlmvoiceHandle* voice = llmvoiceCreate(&config);   // NULL on failure, see llmvoiceLastError()
+LlmvoiceHandle* voice = llmvoiceCreate(&config);
 
-llmvoiceCreateLlmContext(voice, "You are a friendly lighthouse keeper.");
-llmvoiceCreateTtsBaseContext(voice, "out/voice/sample.wav", "out/voice/transcript.txt");
-llmvoiceWarmup(voice);   // after the contexts: the warmup uses the voice
-
-llmvoiceSubmitPipeline(voice, "Hello! Who are you?", false, 1024);
+// in this order: the warmup needs the voice, and discards what the LLM has already processed
+if (voice == NULL
+    || llmvoiceCreateTtsVoiceDesignContext(voice, 42, "An old man with a deep, calm voice.") != 0
+    || llmvoiceWarmup(voice) != 0
+    || llmvoiceCreateLlmContext(voice, "You are a friendly lighthouse keeper.") != 0
+    || llmvoiceSubmitPipeline(voice, "Hello! Who are you?", true, 1024) != 0) {   // true = no reasoning
+    fprintf(stderr, "%s\n", llmvoiceLastError());
+    llmvoiceDestroy(voice);
+    return 1;
+}
 
 char text[256];
 float pcm[1024];
 while (!llmvoiceIsDone(voice)) {
-    size_t bytes = llmvoicePollText(voice, text, sizeof text);   // UTF-8, not NUL-terminated
     size_t frames = llmvoicePollPcm(voice, pcm, 1024);           // mono float, 24 kHz
-    // show the text, play the audio; both calls are non-blocking
+    size_t bytes = llmvoicePollText(voice, text, sizeof text);   // UTF-8, not NUL-terminated
+    playAudio(pcm, frames);
+    fwrite(text, 1, bytes, stdout);
+    if (frames == 0 && bytes == 0) {
+        sleepMs(5);   // polling does not wait for output
+    }
 }
-// llmvoiceLastError() is now "" on success, or the reason a stage failed
+if (llmvoiceLastError()[0] != '\0') {   // set by llmvoiceIsDone if a stage failed
+    fprintf(stderr, "%s\n", llmvoiceLastError());
+}
 
 llmvoiceDestroy(voice);
 ```
 
-With `.ttsMode = 1` and the voicedesign talker, use `llmvoiceCreateTtsVoiceDesignContext(voice, seed, instruct)` instead.
+To clone a voice instead, use `.ttsMode = 0`, the base talker and `llmvoiceCreateTtsBaseContext(voice, wavPath, transcriptPath)`. `/save-voice` in the REPL creates a suitable sample.
+
+If an audio callback polls the PCM, it must not run while another thread submits, cancels or destroys. The [REPL](cpp/src/main.cpp) shows a working setup in `playbackCallback` and `turn`.
 
 To continue a saved conversation, pass it to `llmvoiceCreateLlmContextWithHistory` as `{role, contentUtf8}` messages. `llmvoiceAddLlmMessage` appends one later, e.g. extra system information, without generating anything. Save the history with `llmvoiceGetLlmMessageCount` and `llmvoiceGetLlmMessage`.
 
-Both outputs must be polled: the TTS stalls if the text is not read. In the pipeline, a segment's text is released once the start of its audio has been polled, so text stays in sync with playback. `llmvoiceSubmitLlm` and `llmvoiceSubmitTts` run a single stage, and `llmvoiceSetSegmenterConfig` tunes how text is split before it is spoken.
+Both outputs must be polled, or generation stalls. In the pipeline, a segment's text is released once the start of its audio has been polled, so text stays in sync with playback. `llmvoiceSubmitLlm` and `llmvoiceSubmitTts` run a single stage, and `llmvoiceSetSegmenterConfig` tunes how text is split before it is spoken.
 
 ## How it works
 
