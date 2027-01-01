@@ -165,8 +165,10 @@ LLMVOICE_API int llmvoiceSubmitTts(LlmvoiceHandle*, const char* textUtf8);
 LLMVOICE_API void llmvoiceCancel(LlmvoiceHandle*);
 
 /// @brief Poll generated output from the LLM stage (optionally segmented). Non-blocking.
-/// Not NUL-terminated. May split a UTF-8 character across calls.
-/// @return Number of bytes written, 0 if nothing is ready.
+/// Not NUL-terminated. Never splits a UTF-8 character: one that is incomplete or does not fit is kept for a later call.
+/// An incomplete character at the end of the output (e.g. `maxTokens` reached) is dropped.
+/// @param maxBytes Should be at least 4, the longest UTF-8 character. If the next character does not fit, nothing is returned.
+/// @return Number of bytes written, 0 if nothing is ready or the next character does not fit.
 LLMVOICE_API size_t llmvoicePollText(LlmvoiceHandle*, char* dstUtf8, size_t maxBytes);
 
 /// @brief Poll generated output from the TTS stage. Non-blocking.

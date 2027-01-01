@@ -1,5 +1,6 @@
 #include "llmvoice.h"
 #include "LlmvoiceInternal.hpp"
+#include "helpers/Utf8.hpp"
 #include "llm/ILlmBackend.hpp"
 #include "llm/Qwen3Backend.hpp"
 #include "logging/Log.hpp"
@@ -9,7 +10,6 @@
 #include "tts/ITtsBackend.hpp"
 #include "tts/Qwen3TtsBackend.hpp"
 
-#include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <exception>
@@ -43,7 +43,8 @@ struct PipelineSession {
     // pipeline only: text is held back until its audio is polled
     bool syncTextToPcm = false;
 
-    std::string llmTextRemainder;
+    // taken from the output queue, but not returned by llmvoicePollText yet; may end with an incomplete character
+    std::string unreadText;
     bool llmTextStarted = false;
 
     struct PendingSegment {
@@ -156,7 +157,7 @@ static BlockingQueue<std::string>& textOutputQueue(PipelineSession& session) {
 static bool isSessionDone(PipelineSession& session) {
     // workers first: once none is running, nothing can be added to the outputs anymore, so the empty checks are final
     return session.runningWorkers.load(std::memory_order_acquire) == 0
-        && session.llmTextRemainder.empty()
+        && session.unreadText.empty()
         && !session.pendingSegment
         && textOutputQueue(session).empty()
         && session.pcmOut.available() == 0;
@@ -509,17 +510,9 @@ size_t llmvoicePollText(LlmvoiceHandle* handle, char *dstUtf8, const size_t maxB
     PipelineSession& session = *handle->session;
     BlockingQueue<std::string>& queue = textOutputQueue(session);
 
-    size_t written = 0;
-
-    // first handle any leftover from a previous poll
-    if (!session.llmTextRemainder.empty()) {
-        const size_t count = std::min<size_t>(session.llmTextRemainder.size(), maxBytes);
-        std::memcpy(dstUtf8, session.llmTextRemainder.data(), count);
-        session.llmTextRemainder.erase(0, count);
-        written += count;
-    }
-
-    while (written < maxBytes) {
+    // gather first, cut afterwards: a raw token can end in the middle of a character that the next one completes
+    std::string& text = session.unreadText;
+    while (text.size() < maxBytes) {
         if (!session.pendingSegment) {
             std::string next;
             if (!queue.tryPop(next)) {
@@ -543,28 +536,28 @@ size_t llmvoicePollText(LlmvoiceHandle* handle, char *dstUtf8, const size_t maxB
             }
         }
 
-        std::string piece = std::move(session.pendingSegment->text);
-        session.pendingSegment.reset();
-
-        std::string text = session.segment && session.llmTextStarted
-            ? " " + piece
-            : std::move(piece);
-
-        session.llmTextStarted = true;
-
-        const size_t remaining = maxBytes - written;
-        const size_t count = std::min(remaining, text.size());
-        std::memcpy(dstUtf8 + written, text.data(), count);
-        written += count;
-
-        if (count < text.size()) {
-            // store remainder for next poll
-            session.llmTextRemainder.assign(text, count);
-            break;
+        if (session.segment && session.llmTextStarted) {
+            text += ' ';
         }
+        text += session.pendingSegment->text;
+        session.pendingSegment.reset();
+        session.llmTextStarted = true;
     }
 
-    return written;
+    const size_t count = utf8PrefixLength(text, maxBytes);
+    std::memcpy(dstUtf8, text.data(), count);
+    text.erase(0, count);
+
+    // generation can stop in the middle of a character (e.g. maxTokens): drop it, or the session would never be done
+    // workers first, see isSessionDone
+    if (session.runningWorkers.load(std::memory_order_acquire) == 0
+        && !session.pendingSegment
+        && queue.empty()
+        && utf8PrefixLength(text, text.size()) == 0) {
+        text.clear();
+    }
+
+    return count;
 }
 
  // ReSharper disable once CppUseInternalLinkage

@@ -1,12 +1,12 @@
 #pragma once
 
+#include "../helpers/Utf8.hpp"
 #include "../threading/BlockingQueue.hpp"
 #include "Tags.hpp"
 #include "ThinkFilter.hpp"
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cstdio>
 #include <optional>
 #include <print>
@@ -54,23 +54,6 @@ class Segmenter {
         _badByteRun = 0;
     }
 
-    /// @brief The number of leading ones in a UTF8 byte signals how many subsequent bytes are needed for the full character (i.e. `0xxxxxxx` = 1 byte, `110xxxxx` = 2 bytes, `1110xxxx` = 3, `11110xxx` = 4).
-    /// @return 0 if `lead` cannot start a character at all.
-    static size_t utf8LeadLength(const unsigned char lead) {
-        const int32_t ones = std::countl_one(lead);
-        if (ones == 0) {
-            return 1;
-        }
-
-        if (ones >= 2 && ones <= 4) {
-            // 0xF5..0xF7 look like 4-byte leads but encode code points past U+10FFFF
-            return lead >= 0xF5 ? 0 : static_cast<size_t>(ones);
-        }
-
-        // this is either a continuation or invalid
-        return 0;
-    }
-
     /// @brief Emoji and their invisible glue characters, which TTS cannot speak. A byte-range check, not the full Unicode `Extended_Pictographic` property.
     static bool isEmoji(const std::string_view c) {
         if (c.size() == 4) {
@@ -109,7 +92,7 @@ class Segmenter {
             // every byte after a lead byte must be a continuation (10xxxxxx)
             bool complete = true;
             for (size_t i = 1; i < expectedBytes; ++i) {
-                if ((static_cast<unsigned char>(_bytes[pos + i]) & 0xC0) != 0x80) {
+                if (!isUtf8Continuation(_bytes[pos + i])) {
                     complete = false;
                     break;
                 }
