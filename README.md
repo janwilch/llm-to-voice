@@ -129,50 +129,9 @@ llmvoiceDestroy(voice);
 
 To clone a voice instead, use `.ttsMode = 0`, the base talker and `llmvoiceCreateTtsBaseContext(voice, wavPath, transcriptPath)`. `/save-voice` in the REPL creates a suitable sample.
 
-## How it works
+## Contributing
 
-```
-// before: llmvoiceCreate (TTS mode is fixed here)
-
-llmvoiceCreateLlmContext(systemPrompt):    // fresh chat context
-  ILlmBackend.createFreshContext(systemPrompt)   // ...WithHistory: followed by earlier messages
-llmvoiceAddLlmMessage / llmvoiceGetLlmMessage:   // append to / read the history, no generation
-llmvoiceCreateTtsBaseContext(wav, transcript) / llmvoiceCreateTtsVoiceDesignContext(seed, instruct):
-  ITtsBackend.createBaseContext / createVoiceDesignContext  // speaker for following generations
-llmvoiceWarmup
-llmvoiceSetSegmenterConfig(minSentenceLength, minSegmentLength):  // from next submit on
-
-llmvoiceSubmitPipeline(prompt):  // also SubmitLlm (LLM [+ segmenter]) and SubmitTts (TTS only)
-  LLM THREAD:        ILlmBackend.synthesizeToQueue(prompt, llmTokenQueue)
-  SEGMENTER THREAD:  llmTokenQueue -> cleaned segments (w/o <think>) -> segmentsToTtsQueue
-  TTS THREAD:        for each segment:
-                       segmentsOutQueue.push(segment, pcmOut.totalWritten)
-                       ITtsBackend.synthesizeToBuffer(segment w/o {{tags}}, pcmOut)  // ring buffer
-
-llmvoiceCancel:    cancel backends, close queues, join threads
-llmvoicePollText:  RETURN bytes from segmentsOutQueue, once pcmOut.totalRead > the segment's start
-llmvoicePollPcm:   RETURN frames from pcmOut
-llmvoiceIsDone:    RETURN no thread running AND all outputs drained
-
-// after: llmvoiceDestroy
-```
-
-## Project layout
-
-```
-cpp/
-├── CMakeLists.txt      dependency setup (one shared ggml) and targets
-├── patches/            patches applied to the fetched ggml and llama.cpp
-├── src/
-│   ├── llmvoice.h/.cpp public C API and pipeline orchestration
-│   ├── llm/            LLM backend (llama.cpp)
-│   ├── tts/            TTS backend (qwentts.cpp)
-│   ├── segmenter/      text → speakable segments
-│   ├── threading/      blocking queue, lock-free PCM ring buffer
-│   ├── helpers/        file and enum helpers
-│   └── main.cpp        CLI
-└── tests/              Catch2 tests; the pipeline runs with fake backends, no models needed
-```
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how the library works inside, the project layout, and how to test changes.
 
 ## License
 
