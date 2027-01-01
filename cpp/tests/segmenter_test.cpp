@@ -9,6 +9,7 @@
 #include <catch2/generators/catch_generators_range.hpp>
 #include <catch2/matchers/catch_matchers_vector.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <concepts>
 #include <string>
@@ -427,7 +428,7 @@ TEST_CASE("coalescing yields before the input is exhausted", "[segmenter][thread
 }
 
 /// @brief push() returning false is how barge-in reaches this stage: buffered text is stale and must not become audio after the user interrupted.
-TEST_CASE("a closed output queue stops the stage before it drains its input", "[segmenter][threading][slow]") {
+TEST_CASE("a closed output queue stops the stage before it drains its input", "[segmenter][threading]") {
     BlockingQueue<std::string> in { 64 };
     BlockingQueue<std::string> out { 64 };
 
@@ -438,12 +439,17 @@ TEST_CASE("a closed output queue stops the stage before it drains its input", "[
     out.close();
 
     Segmenter segmenter;
-    std::jthread worker([&] { segmenter.segment(in, out, splitOnly); });
+    std::atomic<bool> returned = false;
+    std::jthread worker([&] {
+        segmenter.segment(in, out, splitOnly);
+        returned = true;
+    });
     // declared after the worker so it runs first, unblocking pop() before the join
     QueueCloser closer { in };
 
     // it must stop without waiting for the input queue to close
-    CHECK_FALSE(waitFor([&] { return in.empty(); }));
+    REQUIRE(waitFor([&] { return returned.load(); }));
+    CHECK_FALSE(in.empty());
 }
 
 /// @brief The property the completeness tests exist to guard.
