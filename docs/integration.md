@@ -96,7 +96,7 @@ void interrupt() {
 
 - `llmvoiceSubmit*` fails until the previous session is fully polled or cancelled.
 - Pipeline: a segment's text is released when the first frame of its audio is polled. Without PCM polling, no text is returned.
-- Text chunks can split UTF-8 characters ([#2](https://github.com/janwilch/llm-to-voice/issues/2)). Concatenate before decoding.
+- Text chunks contain only complete UTF-8 characters, so each can be decoded on its own. Use a buffer of at least 4 bytes: a character that does not fit is not returned.
 - `llmvoiceIsDone` does not account for the audio device's own buffer.
 - `llmvoicePollPcm` returns fewer frames than requested until the first segment is ready, and whenever generation falls behind playback. Fill the rest with silence.
 

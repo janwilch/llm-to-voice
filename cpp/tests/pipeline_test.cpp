@@ -332,14 +332,73 @@ TEST_CASE("a TTS failure is reported and stops the stages before it") {
     f.checkUsable();
 }
 
-// ---------------------- known bugs ----------------------
+// ---------------------- UTF-8 ----------------------
 
-// Remove the tag once #2 is fixed: Catch2 reports the test as failed if it unexpectedly passes.
-TEST_CASE("polling text never splits a UTF-8 character (#2)", "[!shouldfail]") {
+TEST_CASE("polling text never splits a UTF-8 character (#2)") {
     const Fixture f;
     f.llm->script = { .pieces = { "abc\xC3\xA9" } }; // "abcé"
     REQUIRE(f.submitLlm(false));
     REQUIRE(eventually([&] { return f.llm->pushed == 1; }));
 
-    CHECK(hasOnlyWholeCharacters(f.pollText(4)));
+    CHECK(f.pollText(4) == "abc");
+    CHECK(f.pollText(4) == "\xC3\xA9");
+}
+
+TEST_CASE("every poll returns whole characters, for any buffer size") {
+    // characters of 1 to 4 bytes: "aé—𝄞b"
+    const std::string text = "a\xC3\xA9\xE2\x80\x94\xF0\x9D\x84\x9E" "b";
+
+    for (const bool segment : { false, true }) {
+        for (size_t maxBytes = 4; maxBytes <= text.size() + 2; ++maxBytes) {
+            CAPTURE(segment, maxBytes);
+            const Fixture f;
+            // one byte per token
+            f.llm->script = {};
+            for (const char byte : text) {
+                f.llm->script.pieces.emplace_back(1, byte);
+            }
+            REQUIRE(f.submitLlm(segment));
+
+            std::string polled;
+            bool whole = true;
+            REQUIRE(eventually([&] {
+                const std::string chunk = f.pollText(maxBytes);
+                whole = whole && hasOnlyWholeCharacters(chunk);
+                polled += chunk;
+                return llmvoiceIsDone(f.handle);
+            }));
+            CHECK(whole);
+            CHECK(polled == (segment ? text + "." : text));
+        }
+    }
+}
+
+TEST_CASE("a character that does not fit is kept for a larger buffer") {
+    const Fixture f;
+    f.llm->script = { .pieces = { "\xE2\x80\x94" } }; // "—"
+    REQUIRE(f.submitLlm(false));
+    REQUIRE(eventually([&] { return f.llm->pushed == 1; }));
+
+    CHECK(f.pollText(2).empty());
+    CHECK_FALSE(llmvoiceIsDone(f.handle));
+    CHECK(f.pollText(3) == "\xE2\x80\x94");
+}
+
+TEST_CASE("an incomplete character at the end of the output is dropped") {
+    const Fixture f;
+    f.llm->script = { .pieces = { "abc", "\xE2\x80" } };
+    REQUIRE(f.submitLlm(false));
+
+    CHECK(f.drain().text == "abc");
+    f.checkUsable();
+}
+
+TEST_CASE("malformed bytes do not hold back the text after them") {
+    const Fixture f;
+    // a lead without its continuation, a stray continuation and an invalid lead
+    const Texts pieces = { "a\xE2", "b\x80", "\xFF", "c" };
+    f.llm->script = { .pieces = pieces };
+    REQUIRE(f.submitLlm(false));
+
+    CHECK(f.drain().text == "a\xE2" "b\x80\xFF" "c");
 }
