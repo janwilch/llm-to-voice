@@ -104,18 +104,7 @@ scripts/bench.sh [llmvoice_cpp] [models folder]   # default: the release build a
 
 Speaks a fixed text and answers a fixed prompt with the real models; no audio device needed. Writes the results, the generated text and audio, and the logs to `out/bench/`. Windows: run it in the MSYS2 shell.
 
-One run with the default models and the `release` preset (CPU only), on 4 threads of a 2.8 GHz Xeon cloud VM:
-
-| | |
-|---|---|
-| Model load / warmup | 5.2 s / 43 s |
-| LLM alone | 11.7 tokens/s, first token after 0.5 s |
-| TTS alone | 2.8 s per second of audio |
-| Pipeline: first audio | 5.5 s |
-| Pipeline: LLM / TTS while both run | 0.6 tokens/s / 6.9 to 8.5 s per second of audio |
-| Peak RAM (32k context) | 12.2 GB |
-
-The sampling of the LLM is not seeded, so replies and the pipeline figures vary between runs.
+The sampling of the LLM is not seeded, so replies and results vary between runs.
 
 ## Usage
 

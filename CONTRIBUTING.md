@@ -74,7 +74,11 @@ cmake --build --preset tsan
 ctest --preset tsan
 ```
 
-CI: Linux and Windows, `release` (with tests) and `release-vulkan` (build only), plus `tsan` on Linux. The Linux zips are also unpacked and started on a plain Ubuntu. On `master` and when started manually, the benchmark runs on a Linux CPU: figures in the job summary, text and audio in the `benchmark` artifact.
+CI:
+
+- Linux and Windows: `release` (with tests) and `release-vulkan` (build only)
+- Linux: `tsan`; start the zips on a plain Ubuntu
+- `master` or manual start: benchmark on a Linux CPU, see the job summary and the `benchmark` artifact
 
 ## C API changes
 
