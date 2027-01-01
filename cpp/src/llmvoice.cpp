@@ -11,6 +11,7 @@
 #include "tts/Qwen3TtsBackend.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <cstring>
 #include <exception>
 #include <format>
@@ -25,6 +26,8 @@
 
 constexpr size_t PCM_BUFFER_SECONDS = 30;
 
+using Clock = std::chrono::steady_clock;
+
 static_assert(LLMVOICE_ROLE_SYSTEM == static_cast<int>(ChatRole::System));
 static_assert(LLMVOICE_ROLE_USER == static_cast<int>(ChatRole::User));
 static_assert(LLMVOICE_ROLE_ASSISTANT == static_cast<int>(ChatRole::Assistant));
@@ -33,6 +36,8 @@ static_assert(LLMVOICE_ROLE_ASSISTANT == static_cast<int>(ChatRole::Assistant));
 
  // ReSharper disable once CppUseInternalLinkage
 struct PipelineSession {
+    const Clock::time_point started = Clock::now();
+
     BlockingQueue<std::string> llmTokenQueue { DEFAULT_QUEUE_CAPA };
     BlockingQueue<std::string> segmentsToTtsQueue { DEFAULT_QUEUE_CAPA };
     BlockingQueue<std::string> segmentsOutQueue { DEFAULT_QUEUE_CAPA };
@@ -89,6 +94,10 @@ struct LlmvoiceHandle {
 };
 
 // ---------------------- "private" helpers ----------------------
+
+static double secondsSince(const Clock::time_point start) {
+    return std::chrono::duration<double>(Clock::now() - start).count();
+}
 
 // errno-style: set by a failing API call, read by llmvoiceLastError on the same thread
 thread_local std::string lastError;
@@ -277,10 +286,13 @@ LlmvoiceHandle* llmvoiceCreate(const LlmvoiceConfig* config) {
                 throw std::invalid_argument(std::format("unsupported TTS mode: {}", config->ttsMode));
         }
 
+        const auto start = Clock::now();
         // named, so the LLM is always loaded first: the evaluation order of function arguments is unspecified
         std::unique_ptr<ILlmBackend> llmBackend = createQwen3Backend(config->llmModelPath, config->llmContextSize);
         std::unique_ptr<ITtsBackend> ttsBackend = createQwen3TtsBackend(config->ttsTalkerPath, config->ttsCodecPath, mode);
         handle = createHandleWithBackends(std::move(llmBackend), std::move(ttsBackend));
+        // scripts/bench.sh parses the timings logged here, in llmvoiceWarmup, llmvoicePollText and Qwen3Backend
+        logLineToFile(std::format("[llmvoice] models loaded in {:.2f} s", secondsSince(start)));
     });
 
     return handle;
@@ -297,8 +309,10 @@ void llmvoiceDestroy(LlmvoiceHandle* handle) {
 
 int llmvoiceWarmup(const LlmvoiceHandle* handle) {
     return guarded([&] {
+        const auto start = Clock::now();
         handle->llmBackend->warmup();
         handle->ttsBackend->warmup();
+        logLineToFile(std::format("[llmvoice] warmup took {:.2f} s", secondsSince(start)));
     }) ? 0 : 1;
 }
 
@@ -533,6 +547,10 @@ size_t llmvoicePollText(LlmvoiceHandle* handle, char *dstUtf8, const size_t maxB
             const bool noMoreAudio = session.runningWorkers.load(std::memory_order_acquire) == 0 && session.pcmOut.available() == 0;
             if (!audioStarted && !noMoreAudio) {
                 break;
+            }
+            // logged here and not in llmvoicePollPcm, which must not block
+            if (audioStarted && !session.llmTextStarted) {
+                logLineToFile(std::format("[llmvoice] first audio after {:.2f} s", secondsSince(session.started)));
             }
         }
 

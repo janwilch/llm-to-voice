@@ -2,6 +2,8 @@
 * text=auto
 
 *.md text
+# bash on Windows does not accept CRLF.
+*.sh text eol=lf
 # git apply matches context byte for byte against LF sources, so never CRLF.
 *.patch text eol=lf
 *.wav binary

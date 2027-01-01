@@ -21,6 +21,7 @@ cpp/
 │   └── main.cpp        chat REPL
 └── tests/              Catch2 tests, no models needed
 docs/integration.md     integration guide
+scripts/bench.sh        benchmark with the real models
 ```
 
 ## Architecture
@@ -63,7 +64,7 @@ ctest --test-dir build/release --output-on-failure
 
 - `pipeline_test`: the pipeline through the C API, with the backends from `tests/FakeBackends.hpp`. Add tests for threading, cancellation and failures here.
 - `[!shouldfail]` marks tests for known bugs. Remove it with the fix.
-- The real engines are not covered. After changes to `Qwen3Backend` or `Qwen3TtsBackend`, test manually in the REPL: multiple turns, `/think on|off`, Ctrl+C during a reply.
+- The real engines are only covered by the [benchmark](README.md#benchmark), which fails on errors, not on slow results. After changes to `Qwen3Backend` or `Qwen3TtsBackend`, test manually in the REPL: multiple turns, `/think on|off`, Ctrl+C during a reply.
 
 ThreadSanitizer, required after threading changes (Linux; Ubuntu 24.04: `libclang-rt-18-dev`):
 
@@ -73,7 +74,11 @@ cmake --build --preset tsan
 ctest --preset tsan
 ```
 
-CI: Linux and Windows, `release` (with tests) and `release-vulkan` (build only), plus `tsan` on Linux. The Linux zips are also unpacked and started on a plain Ubuntu.
+CI:
+
+- Linux and Windows: `release` (with tests) and `release-vulkan` (build only)
+- Linux: `tsan`; start the zips on a plain Ubuntu
+- `master` or manual start: benchmark on a Linux CPU, see the job summary and the `benchmark` artifact
 
 ## C API changes
 

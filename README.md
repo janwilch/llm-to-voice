@@ -96,6 +96,16 @@ Chat REPL. Prompts for TTS mode and voice, then speaks replies on the default au
 
 Ctrl+C cancels a reply; at the prompt it exits.
 
+## Benchmark
+
+```sh
+scripts/bench.sh [llmvoice_cpp] [models folder]   # default: the release build and models/ in the repo
+```
+
+Speaks a fixed text and answers a fixed prompt with the real models; no audio device needed. Writes the results, the generated text and audio, and the logs to `out/bench/`. Windows: run it in the MSYS2 shell.
+
+The sampling of the LLM is not seeded, so replies and results vary between runs.
+
 ## Usage
 
 - API reference: [`cpp/src/llmvoice.h`](cpp/src/llmvoice.h)
