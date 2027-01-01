@@ -18,9 +18,16 @@ Built on [llama.cpp](https://github.com/ggml-org/llama.cpp) (Qwen3 LLM) and [qwe
 
 ### Requirements
 
-- CMake ≥ 3.20, Ninja, and a C++23 compiler (the presets use Clang)
+- CMake ≥ 3.20, Ninja, and a C++23 compiler (the presets use Clang) with a standard library that has `<print>`, e.g. libstdc++ ≥ 14
 - Git (dependencies are fetched and patched at configure time)
 - About 5 GB of disk space for the models
+
+On Ubuntu 24.04 (for Windows, see [below](#running-on-windows)):
+
+```sh
+sudo apt-get install git cmake ninja-build clang g++-14            # g++-14 provides libstdc++ 14, also for Clang
+sudo apt-get install libvulkan-dev glslc spirv-headers            # release-vulkan only
+```
 
 ### Models
 
