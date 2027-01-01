@@ -1,0 +1,3 @@
+# libstdc++ fills this character cache without synchronisation while constructing a std::regex.
+# Harmless: every thread writes the same values.
+race:std::ctype<char>::narrow
