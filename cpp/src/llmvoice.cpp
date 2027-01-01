@@ -1,4 +1,5 @@
 #include "llmvoice.h"
+#include "LlmvoiceInternal.hpp"
 #include "llm/ILlmBackend.hpp"
 #include "llm/Qwen3Backend.hpp"
 #include "logging/Log.hpp"
@@ -19,6 +20,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 constexpr size_t PCM_BUFFER_SECONDS = 30;
@@ -78,6 +80,7 @@ struct PipelineSession {
 struct LlmvoiceHandle {
     std::unique_ptr<ILlmBackend> llmBackend;
     std::unique_ptr<ITtsBackend> ttsBackend;
+    SegmentFunction segment;
 
     SegmenterConfig segmenterConfig;
 
@@ -217,8 +220,7 @@ static std::jthread startSegmenter(LlmvoiceHandle* handle, PipelineSession* sess
     // copied, so a later llmvoiceSetSegmenterConfig does not race this session
     return startWorker(session, "segmentation", [handle, session, &outQueue, config = handle->segmenterConfig] {
         try {
-            Segmenter segmenter;
-            segmenter.segment(session->llmTokenQueue, outQueue, config);
+            handle->segment(session->llmTokenQueue, outQueue, config);
         }
         catch (...) {
             // nobody drains the token queue anymore: stop the LLM instead of letting it block on a full queue
@@ -227,6 +229,23 @@ static std::jthread startSegmenter(LlmvoiceHandle* handle, PipelineSession* sess
             throw;
         }
     });
+}
+
+// -------------------- internal API ---------------------------
+
+LlmvoiceHandle* createHandleWithBackends(std::unique_ptr<ILlmBackend> llmBackend, std::unique_ptr<ITtsBackend> ttsBackend, SegmentFunction segment) {
+    if (!segment) {
+        segment = [](BlockingQueue<std::string>& tokens, BlockingQueue<std::string>& segments, const SegmenterConfig& config) {
+            Segmenter segmenter;
+            segmenter.segment(tokens, segments, config);
+        };
+    }
+
+    return new LlmvoiceHandle {
+        .llmBackend = std::move(llmBackend),
+        .ttsBackend = std::move(ttsBackend),
+        .segment = std::move(segment)
+    };
 }
 
 // -------------------- ABI implementation ---------------------
@@ -257,10 +276,10 @@ LlmvoiceHandle* llmvoiceCreate(const LlmvoiceConfig* config) {
                 throw std::invalid_argument(std::format("unsupported TTS mode: {}", config->ttsMode));
         }
 
-        handle = new LlmvoiceHandle {
-            .llmBackend = createQwen3Backend(config->llmModelPath, config->llmContextSize),
-            .ttsBackend = createQwen3TtsBackend(config->ttsTalkerPath, config->ttsCodecPath, mode)
-        };
+        // named, so the LLM is always loaded first: the evaluation order of function arguments is unspecified
+        auto llmBackend = createQwen3Backend(config->llmModelPath, config->llmContextSize);
+        auto ttsBackend = createQwen3TtsBackend(config->ttsTalkerPath, config->ttsCodecPath, mode);
+        handle = createHandleWithBackends(std::move(llmBackend), std::move(ttsBackend));
     });
 
     return handle;

@@ -1,0 +1,345 @@
+// Pins the pipeline behind the C API (threads, cancellation, errors, text/audio
+// sync), with fake backends instead of models.
+
+#include "../src/LlmvoiceInternal.hpp"
+#include "FakeBackends.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <chrono>
+#include <functional>
+#include <limits>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+using Texts = std::vector<std::string>;
+using namespace std::chrono_literals;
+
+namespace {
+/// @brief Waits for another thread to get somewhere.
+/// @return `false` if that did not happen in time.
+bool eventually(const std::function<bool()>& condition) {
+    const auto deadline = std::chrono::steady_clock::now() + 10s;
+    while (!condition()) {
+        if (std::chrono::steady_clock::now() > deadline) {
+            return false;
+        }
+        std::this_thread::sleep_for(1ms);
+    }
+    return true;
+}
+
+/// @brief A handle with fake backends, which splits after every sentence.
+struct Fixture {
+    FakeLlmBackend* llm;
+    FakeTtsBackend* tts;
+    std::unique_ptr<LlmvoiceHandle, decltype(&llmvoiceDestroy)> owner { nullptr, llmvoiceDestroy };
+    LlmvoiceHandle* handle;
+
+    explicit Fixture(SegmentFunction segment = {}) {
+        auto fakeLlm = std::make_unique<FakeLlmBackend>();
+        auto fakeTts = std::make_unique<FakeTtsBackend>();
+        llm = fakeLlm.get();
+        tts = fakeTts.get();
+        handle = createHandleWithBackends(std::move(fakeLlm), std::move(fakeTts), std::move(segment));
+        owner.reset(handle);
+        llmvoiceSetSegmenterConfig(handle, 0, 0);
+    }
+
+    [[nodiscard]] bool submitPipeline() const { return llmvoiceSubmitPipeline(handle, "prompt", false, 1024) == 0; }
+    [[nodiscard]] bool submitLlm(const bool segment) const { return llmvoiceSubmitLlm(handle, "prompt", segment, false, 1024) == 0; }
+
+    [[nodiscard]] std::string pollText(const size_t maxBytes = 4096) const {
+        std::string text(maxBytes, '\0');
+        text.resize(llmvoicePollText(handle, text.data(), maxBytes));
+        return text;
+    }
+
+    /// @return Number of frames read.
+    [[nodiscard]] size_t pollPcm(const size_t maxFrames = 4096) const {
+        std::vector<float> pcm(maxFrames);
+        return llmvoicePollPcm(handle, pcm.data(), maxFrames);
+    }
+
+    struct Output {
+        std::string text;
+        size_t frames = 0;
+        std::string error;
+    };
+
+    /// @brief Polls like a client until the session is done.
+    [[nodiscard]] Output drain() const {
+        Output output;
+        REQUIRE(eventually([&] {
+            output.text += pollText();
+            output.frames += pollPcm();
+            return llmvoiceIsDone(handle);
+        }));
+        output.error = llmvoiceLastError();
+        return output;
+    }
+
+    /// @brief Cancels (a hang runs into the ctest timeout) and checks that the handle is still usable.
+    void checkCancel() const {
+        llmvoiceCancel(handle);
+        CHECK(llmvoiceIsDone(handle));
+        CHECK(pollText().empty());
+        CHECK(pollPcm() == 0);
+
+        checkUsable();
+    }
+
+    /// @brief Checks that a new session runs normally.
+    void checkUsable() const {
+        llm->script = { .pieces = { "Again. " } };
+        tts->script = { .framesPerText = 10 };
+        REQUIRE(submitPipeline());
+
+        const Output output = drain();
+        CHECK(output.text == "Again.");
+        CHECK(output.frames == 10);
+        CHECK(output.error.empty());
+    }
+};
+
+/// @brief Whether `text` consists of complete UTF-8 characters. Expects `text` to be cut from valid UTF-8.
+bool hasOnlyWholeCharacters(const std::string& text) {
+    size_t pos = 0;
+    while (pos < text.size()) {
+        const auto lead = static_cast<unsigned char>(text[pos]);
+        if ((lead & 0xC0) == 0x80) {
+            return false; // starts in the middle of a character
+        }
+        pos += lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
+    }
+    return pos == text.size();
+}
+}
+
+// ---------------------- normal operation ----------------------
+
+TEST_CASE("the pipeline returns the text and audio of every segment") {
+    const Fixture f;
+    f.llm->script = { .pieces = { "One", ". T", "wo. ", "Three." } };
+    REQUIRE(f.submitPipeline());
+
+    const auto output = f.drain();
+    CHECK(output.text == "One. Two. Three.");
+    CHECK(output.frames == 300);
+    CHECK(output.error.empty());
+    CHECK(f.tts->spoken() == Texts { "One.", "Two.", "Three." });
+}
+
+TEST_CASE("a segment's text is released when its audio starts") {
+    const Fixture f;
+    f.llm->script = { .pieces = { "One. Two." } };
+    REQUIRE(f.submitPipeline());
+    REQUIRE(eventually([&] { return f.tts->finished == 2; }));
+
+    CHECK(f.pollText().empty());
+    REQUIRE(f.pollPcm(1) == 1);
+    CHECK(f.pollText() == "One.");
+
+    // up to the last frame of the first segment
+    REQUIRE(f.pollPcm(99) == 99);
+    CHECK(f.pollText().empty());
+
+    REQUIRE(f.pollPcm(1) == 1);
+    CHECK(f.pollText() == " Two.");
+}
+
+TEST_CASE("tags are returned as text but not spoken") {
+    const Fixture f;
+    f.llm->script = { .pieces = { "Hello {{smile}}. ", "{{wave}}\n", "Bye. ", "{{nod}}" } };
+    REQUIRE(f.submitPipeline());
+
+    const auto output = f.drain();
+    CHECK(output.text == "Hello {{smile}}. {{wave}} Bye. {{nod}}");
+    CHECK(output.frames == 200);
+    CHECK(f.tts->spoken() == Texts { "Hello.", "Bye." });
+}
+
+// ---------------------- llmvoiceIsDone ----------------------
+
+TEST_CASE("a session is not done while text is left") {
+    const Fixture f;
+    f.llm->script = { .pieces = { "One. ", "{{end}}" } };
+    REQUIRE(f.submitPipeline());
+    REQUIRE(eventually([&] { return f.tts->finished == 1; }));
+    REQUIRE(f.pollPcm() == 100);
+    REQUIRE(f.pollText(4) == "One.");
+
+    // the tag has no audio, so getting any of it means that all workers have exited
+    REQUIRE(eventually([&] { return !f.pollText(1).empty(); }));
+    CHECK_FALSE(llmvoiceIsDone(f.handle));
+
+    CHECK(f.pollText() == "{{end}}");
+    CHECK(llmvoiceIsDone(f.handle));
+}
+
+TEST_CASE("a session is not done while audio is left") {
+    const Fixture f;
+    REQUIRE(llmvoiceSubmitTts(f.handle, "One.") == 0);
+    REQUIRE(eventually([&] { return f.tts->finished == 1; }));
+    REQUIRE(f.pollPcm(99) == 99);
+
+    // gives the worker time to exit, which cannot be observed from here
+    std::this_thread::sleep_for(50ms);
+    CHECK_FALSE(llmvoiceIsDone(f.handle));
+    CHECK(llmvoiceSubmitTts(f.handle, "Two.") != 0);
+
+    REQUIRE(f.pollPcm() == 1);
+    CHECK(eventually([&] { return llmvoiceIsDone(f.handle); }));
+}
+
+// ---------------------- cancelling ----------------------
+
+TEST_CASE("cancel while the LLM generates") {
+    const Fixture f;
+    f.llm->script = { .pieces = { "One. " }, .ending = Ending::WaitForCancel };
+    REQUIRE(f.submitPipeline());
+    REQUIRE(eventually([&] { return f.tts->finished == 1; }));
+    CHECK_FALSE(llmvoiceIsDone(f.handle));
+
+    f.checkCancel();
+}
+
+TEST_CASE("cancel while the LLM waits for its text to be polled") {
+    const Fixture f;
+    f.llm->script = { .pieces = { "One. " }, .repeat = true };
+    REQUIRE(f.submitLlm(false));
+    REQUIRE(eventually([&] { return f.llm->pushed == DEFAULT_QUEUE_CAPA; }));
+
+    f.checkCancel();
+}
+
+TEST_CASE("cancel while the segmenter waits for its text to be polled") {
+    const Fixture f;
+    f.llm->script = { .pieces = { "One. " }, .repeat = true };
+    REQUIRE(f.submitLlm(true));
+    // everything is full: both queues, plus one segment held by the segmenter
+    REQUIRE(eventually([&] { return f.llm->pushed == 2 * DEFAULT_QUEUE_CAPA + 1; }));
+
+    f.checkCancel();
+}
+
+TEST_CASE("cancel while the segmenter waits for the TTS") {
+    const Fixture f;
+    f.llm->script = { .pieces = { "One. " }, .repeat = true };
+    f.tts->script = { .ending = Ending::WaitForCancel };
+    REQUIRE(f.submitPipeline());
+    // everything is full: both queues, plus one segment each held by the segmenter and the TTS
+    REQUIRE(eventually([&] { return f.llm->pushed == 2 * DEFAULT_QUEUE_CAPA + 2; }));
+
+    f.checkCancel();
+}
+
+TEST_CASE("cancel while the TTS generates") {
+    const Fixture f;
+    f.llm->script = { .pieces = { "One. " } };
+    f.tts->script = { .ending = Ending::WaitForCancel };
+    REQUIRE(f.submitPipeline());
+    REQUIRE(eventually([&] { return f.pollPcm() > 0; }));
+
+    f.checkCancel();
+}
+
+TEST_CASE("cancel while the TTS waits for its audio to be polled") {
+    const Fixture f;
+    f.llm->script = { .pieces = { "One. " } };
+    f.tts->script = { .framesPerText = std::numeric_limits<size_t>::max() };
+    REQUIRE(f.submitPipeline());
+    REQUIRE(eventually([&] { return f.tts->bufferWasFull.load(); }));
+
+    f.checkCancel();
+}
+
+TEST_CASE("cancel while the TTS waits for the text to be polled") {
+    const Fixture f;
+    f.llm->script = { .pieces = { "One. " }, .repeat = true };
+    REQUIRE(f.submitPipeline());
+    REQUIRE(eventually([&] { return f.tts->finished == DEFAULT_QUEUE_CAPA; }));
+
+    f.checkCancel();
+}
+
+TEST_CASE("destroying a handle stops a running session") {
+    Fixture f;
+    f.llm->script = { .pieces = { "One. " }, .repeat = true };
+    REQUIRE(f.submitPipeline());
+    REQUIRE(eventually([&] { return f.tts->finished > 0; }));
+
+    f.owner.reset();
+}
+
+// ---------------------- failures ----------------------
+
+TEST_CASE("an LLM failure is reported after the text generated so far") {
+    const Fixture f;
+    f.llm->script = { .pieces = { "One. ", "Two" }, .ending = Ending::Throw };
+    REQUIRE(f.submitPipeline());
+
+    const auto output = f.drain();
+    CHECK(output.error == "LLM generation failed: fake LLM error");
+    CHECK(output.text == "One. Two.");
+    CHECK(output.frames == 200);
+
+    f.checkUsable();
+}
+
+TEST_CASE("a segmenter failure is reported and stops the LLM") {
+    bool fail = true;
+    const Fixture f([&fail](BlockingQueue<std::string>& tokens, BlockingQueue<std::string>& segments, const SegmenterConfig& config) {
+        if (std::exchange(fail, false)) {
+            QueueCloser closer { segments };
+            tokens.pop();
+            segments.push("One.");
+            throw std::runtime_error("fake segmenter error");
+        }
+        Segmenter().segment(tokens, segments, config);
+    });
+    f.llm->script = { .pieces = { "One. " }, .repeat = true };
+
+    SECTION("in the pipeline") {
+        REQUIRE(f.submitPipeline());
+    }
+    SECTION("without the TTS") {
+        REQUIRE(f.submitLlm(true));
+    }
+
+    const auto output = f.drain();
+    CHECK(output.error == "segmentation failed: fake segmenter error");
+    CHECK(output.text == "One.");
+
+    f.checkUsable();
+}
+
+TEST_CASE("a TTS failure is reported and stops the stages before it") {
+    const Fixture f;
+    f.llm->script = { .pieces = { "One. " }, .repeat = true };
+    f.tts->script = { .endingAt = 1, .ending = Ending::Throw };
+    REQUIRE(f.submitPipeline());
+
+    const auto output = f.drain();
+    CHECK(output.error == "TTS failed: fake TTS error");
+    CHECK(output.text == "One. One.");
+    CHECK(output.frames == 200);
+
+    f.checkUsable();
+}
+
+// ---------------------- known bugs ----------------------
+
+// Remove the tag once #2 is fixed: Catch2 reports the test as failed if it unexpectedly passes.
+TEST_CASE("polling text never splits a UTF-8 character (#2)", "[!shouldfail]") {
+    const Fixture f;
+    f.llm->script = { .pieces = { "abc\xC3\xA9" } }; // "abcé"
+    REQUIRE(f.submitLlm(false));
+    REQUIRE(eventually([&] { return f.llm->pushed == 1; }));
+
+    CHECK(hasOnlyWholeCharacters(f.pollText(4)));
+}

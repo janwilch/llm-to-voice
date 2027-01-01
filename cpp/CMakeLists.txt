@@ -169,19 +169,26 @@ target_link_libraries(llmvoice-audio PUBLIC vendor::miniaudio Threads::Threads $
     $<$<NOT:$<PLATFORM_ID:Windows>>:m>
 )
 
-# Native plugin: the C ABI in llmvoice.h plus both backends. llama,
-# qwen-core and ggml are static + PIC, all in this one shared
-# library (.so / .dll / .dylib).
-add_library(llmvoice SHARED
+# Everything in the llmvoice library, as object files: pipeline_test links them
+# directly, since the shared library does not export the internal API it needs.
+add_library(llmvoice-objects OBJECT
     src/llmvoice.cpp
     src/logging/Log.cpp
     src/llm/Qwen3Backend.cpp
     src/tts/Qwen3TtsBackend.cpp
 )
+target_include_directories(llmvoice-objects PUBLIC src)
+target_link_libraries(llmvoice-objects PUBLIC llama qwen-core Threads::Threads)
+# PUBLIC: whoever links the objects must not see dllimport on Windows.
+target_compile_definitions(llmvoice-objects PUBLIC LLMVOICE_BUILDING)
+
+# Native plugin: the C ABI in llmvoice.h plus both backends. llama,
+# qwen-core and ggml are static + PIC, all in this one shared
+# library (.so / .dll / .dylib).
+add_library(llmvoice SHARED)
 target_include_directories(llmvoice PUBLIC src)
 # PRIVATE: llama and ggml are implementation details; consumers see llmvoice.h only.
-target_link_libraries(llmvoice PRIVATE llama qwen-core Threads::Threads)
-target_compile_definitions(llmvoice PRIVATE LLMVOICE_BUILDING)
+target_link_libraries(llmvoice PRIVATE llmvoice-objects)
 # Export only what llmvoice.h marks LLMVOICE_API, so no ggml_* / llama_* symbol
 # leaks out to interpose on another plugin's copy (see the ggml note above).
 # The presets cover our own sources; the static archives were compiled with
@@ -191,6 +198,8 @@ set_target_properties(llmvoice PROPERTIES
     # whether a "lib" prefix is appended is platform dependent. Make this uniform
     PREFIX ""
     IMPORT_PREFIX ""
+)
+set_target_properties(llmvoice-objects PROPERTIES
     C_VISIBILITY_PRESET hidden
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON
@@ -249,6 +258,12 @@ catch_discover_tests(chat_history_test)
 add_executable(benchmark_test tests/benchmark_test.cpp)
 target_link_libraries(benchmark_test PRIVATE ${CMAKE_DL_LIBS} $<$<PLATFORM_ID:Windows>:psapi> Catch2::Catch2WithMain)
 catch_discover_tests(benchmark_test)
+
+# The whole pipeline behind the C API, with fake backends: links the engines but
+# loads no model. The timeout turns a deadlock into a failure.
+add_executable(pipeline_test tests/pipeline_test.cpp)
+target_link_libraries(pipeline_test PRIVATE llmvoice-objects Catch2::Catch2WithMain)
+catch_discover_tests(pipeline_test PROPERTIES TIMEOUT 60)
 
 message(STATUS "llama.cpp   vendored at ${llama_cpp_SOURCE_DIR}")
 message(STATUS "qwentts.cpp vendored at ${qwentts_cpp_SOURCE_DIR}")
