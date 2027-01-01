@@ -73,7 +73,7 @@ cmake --build --preset tsan
 ctest --preset tsan
 ```
 
-CI: Linux and Windows, `release` (with tests) and `release-vulkan` (build only), plus `tsan` on Linux.
+CI: Linux and Windows, `release` (with tests) and `release-vulkan` (build only), plus `tsan` on Linux. The Linux zips are also unpacked and started on a plain Ubuntu.
 
 ## C API changes
 
@@ -91,4 +91,4 @@ After editing a patch, delete `_deps/llama_cpp-*` in the build folder and reconf
 
 ## Releases
 
-Pushing a `v*` tag builds and publishes a GitHub release. Known problems: [#14](https://github.com/janwilch/llm-to-voice/issues/14).
+Pushing a `v*` tag builds and publishes a GitHub release. The Linux zips require the glibc of the runner image in [`build.yml`](.github/workflows/build.yml); when changing it, update the README.
