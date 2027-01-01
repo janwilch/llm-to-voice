@@ -146,6 +146,13 @@ class LlamaCppBackend : public ILlmBackend {
         return false;
     }
 
+    /// @throws std::runtime_error if `message` cannot follow the system prompt.
+    void requireSupported(const ChatMessage& message) const {
+        if (message.role == ChatRole::System && !_chatTemplate->supportsSystemMessages()) {
+            throw std::runtime_error("the chat template of the model does not support system messages after the system prompt");
+        }
+    }
+
     /// @brief Decodes as much of the next prompt as is already known, so that the next reply starts sooner.
     void prefillHistory() {
         decodeDelta([this] { return _chatTemplate->formatPrefix(_history, _noThink); });
@@ -334,6 +341,11 @@ public:
     void createFreshContext(const std::string& systemPrompt, const std::vector<ChatMessage>& messages) override {
         std::lock_guard lock(_ctxMutex);
 
+        // checked first, so an unsupported message leaves the current context untouched
+        for (const ChatMessage& message : messages) {
+            requireSupported(message);
+        }
+
         // wipe decoded tokens & sampler state
         llama_memory_clear(llama_get_memory(_context.get()), true);
         llama_sampler_reset(_sampler.get());
@@ -356,6 +368,8 @@ public:
         if (_history.empty()) {
             throw std::runtime_error("create an LLM context before adding messages");
         }
+
+        requireSupported(message);
 
         // decoded along with the next prompt
         appendMessage(_history, std::move(message));

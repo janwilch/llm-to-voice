@@ -145,7 +145,8 @@ This reprocesses the entire history.
 
 - Reasoning is always marked with `<think>` and `</think>`, whatever markers the model uses. Not fully supported: models that split a reply into channels, e.g. gpt-oss; channel names can end up in the reply.
 - `noThink` requires support in the chat template. Otherwise, the model may reason regardless.
-- If the chat template only supports a system prompt at the start, later system messages are added to the next user message. The history returned by `llmvoiceGetLlmMessage` is not affected.
+- Some chat templates only support a system prompt at the start, e.g. Qwen3.5 and MiniMax. `llmvoiceAddLlmMessage` and `llmvoiceCreateLlmContextWithHistory` then fail for system messages and leave the history unchanged.
+- Some chat templates require that user and assistant messages alternate, starting with the user, e.g. Gemma 2 and Mistral. Any other history fails with `failed to format chat history`.
 
 ## Chat history
 
@@ -195,7 +196,8 @@ Time to first audio = LLM time for the first segment + TTS time for its first ch
 | Truncated reply, no error | `maxTokens` reached |
 | `LLM generation failed: decode failed` | context full; keep `maxTokens` ≤ 20% of `.llmContextSize` |
 | `Cannot submit a new session while another session is in progress` | previous session not fully polled or cancelled |
-| `failed to parse the chat template of the model`, `failed to format chat history` | chat template not supported by llama.cpp |
+| `failed to parse the chat template of the model`, `failed to format chat history` | chat template not supported by llama.cpp, or it rejects this order of messages |
+| `the chat template of the model does not support system messages after the system prompt` | model only supports a system prompt at the start, see [LLM](#llm) |
 | `llmvoiceWarmup` fails | no voice set |
 | Voice changes between segments | negative seed (= random per segment) |
 | Crash in submit, cancel or destroy | concurrent `llmvoicePollPcm` |

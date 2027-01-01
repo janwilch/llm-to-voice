@@ -13,7 +13,6 @@
 #include <fstream>
 #include <iterator>
 #include <string>
-#include <utility>
 #include <vector>
 
 using enum ChatRole;
@@ -87,7 +86,7 @@ TEST_CASE("the prefix ends where the next user message starts") {
 
 // ---------------------- other models ----------------------
 
-TEST_CASE("every template renders every message") {
+TEST_CASE("every template renders every supported message") {
     int count = 0;
     for (const auto& entry : std::filesystem::directory_iterator(CHAT_TEMPLATES_DIR)) {
         if (entry.path().extension() != ".jinja") {
@@ -97,7 +96,11 @@ TEST_CASE("every template renders every message") {
         CAPTURE(entry.path().stem().string());
         const ChatTemplate chatTemplate = ChatTemplate::fromSource(readTemplate(entry.path()));
 
-        for (const History& history : { regular, irregular }) {
+        std::vector<History> histories { regular };
+        if (chatTemplate.supportsSystemMessages()) {
+            histories.push_back(irregular);
+        }
+        for (const History& history : histories) {
             for (const bool noThink : { false, true }) {
                 std::string text;
                 REQUIRE_NOTHROW(text = chatTemplate.formatPrompt(history, noThink).text);
@@ -128,6 +131,17 @@ TEST_CASE("every template renders every message") {
     CHECK(count > 0);
 }
 
+TEST_CASE("templates without support for later system messages are detected") {
+    CHECK(load("Qwen-Qwen3-0.6B").supportsSystemMessages());
+    CHECK(load("google-gemma-4-31B-it").supportsSystemMessages());
+
+    // rejects them
+    CHECK_FALSE(load("Qwen3.5-4B").supportsSystemMessages());
+    CHECK_FALSE(load("google-gemma-2-2b-it").supportsSystemMessages());
+    // silently omits them
+    CHECK_FALSE(load("MiniMax-M2").supportsSystemMessages());
+}
+
 TEST_CASE("a reasoning block opened by the prompt is detected") {
     CHECK(load("Qwen3.5-4B").formatPrompt(regular, false).opensThinking);
     CHECK_FALSE(load("Qwen3.5-4B").formatPrompt(regular, true).opensThinking);
@@ -144,22 +158,6 @@ TEST_CASE("Gemma 4 has its own reasoning markers") {
 
 TEST_CASE("an invalid template is an error") {
     CHECK_THROWS(ChatTemplate::fromSource("{% if %}"));
-}
-
-// ---------------------- alternating history ----------------------
-
-TEST_CASE("an irregular history is rearranged to alternate") {
-    const History result = toAlternating(irregular);
-    const std::vector<std::pair<ChatRole, std::string>> expected {
-        { System, "sys-0" }, { User, "" }, { Assistant, "greeting-1" }, { User, "user-2\n\nuser-3" }, { Assistant, "reply-4" },
-        { User, "info-5\n\nuser-6" }, { Assistant, "" }, { User, "info-7\n\ninfo-8\n\nuser-9" }
-    };
-    REQUIRE(result.size() == expected.size());
-    for (size_t i = 0; i < expected.size(); i++) {
-        CAPTURE(i);
-        CHECK(result[i].role == expected[i].first);
-        CHECK(result[i].content == expected[i].second);
-    }
 }
 
 // ---------------------- reasoning markers ----------------------

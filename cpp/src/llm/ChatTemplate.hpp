@@ -25,8 +25,7 @@ class ChatTemplate {
     };
     std::unique_ptr<common_chat_templates, Deleter> _templates;
 
-    /// @brief Whether the template only accepts (or only renders) one system prompt, followed by alternating user and assistant messages.
-    bool _needsAlternating = false;
+    bool _supportsSystemMessages = false;
 
     explicit ChatTemplate(common_chat_templates* templates);
 
@@ -38,6 +37,9 @@ public:
 
     /// @brief For tests: a template without a model.
     static ChatTemplate fromSource(const std::string& source);
+
+    /// @brief Whether the history may contain system messages besides the system prompt at [0].
+    [[nodiscard]] bool supportsSystemMessages() const { return _supportsSystemMessages; }
 
     /// @brief The prompt for the next reply.
     /// @param history Must end with a user message.

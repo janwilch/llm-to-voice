@@ -28,23 +28,22 @@ void ChatTemplate::Deleter::operator()(common_chat_templates* templates) const {
 }
 
 ChatTemplate::ChatTemplate(common_chat_templates* templates) : _templates(templates) {
-    // some templates reject such a history, others silently omit some of the messages
-    const std::vector<ChatMessage> irregular {
+    // some templates reject further system messages, others silently omit them
+    const std::vector<ChatMessage> probe {
         { ChatRole::System, "probe-0" },
-        { ChatRole::Assistant, "probe-1" },
+        { ChatRole::System, "probe-1" },
         { ChatRole::User, "probe-2" },
-        { ChatRole::User, "probe-3" },
-        { ChatRole::Assistant, "probe-4" },
-        { ChatRole::System, "probe-5" },
-        { ChatRole::User, "probe-6" }
+        { ChatRole::Assistant, "probe-3" },
+        { ChatRole::System, "probe-4" },
+        { ChatRole::User, "probe-5" }
     };
 
     try {
-        const std::string text = render(irregular, true, true).text;
-        _needsAlternating = !std::ranges::all_of(irregular, [&](const ChatMessage& message) { return text.contains(message.content); });
+        const std::string text = render(probe, true, true).text;
+        _supportsSystemMessages = std::ranges::all_of(probe, [&](const ChatMessage& message) { return text.contains(message.content); });
     }
     catch (const std::exception&) {
-        _needsAlternating = true;
+        _supportsSystemMessages = false;
     }
 }
 
@@ -61,7 +60,7 @@ ChatPrompt ChatTemplate::render(const std::vector<ChatMessage>& history, const b
     inputs.add_generation_prompt = addAssistant;
     inputs.enable_thinking = !noThink;
 
-    for (const auto& [role, content] : _needsAlternating ? toAlternating(history) : history) {
+    for (const auto& [role, content] : history) {
         common_chat_msg message;
         message.role = chatRoleName(role);
         message.content = content;

@@ -96,13 +96,14 @@ LLMVOICE_API int llmvoiceCreateLlmContext(const LlmvoiceHandle*, const char* sys
 /// @brief Like `llmvoiceCreateLlmContext`, continuing an earlier conversation.
 /// If the history exceeds 80% of `llmContextSize`, the oldest exchanges are removed permanently, here and on every submit.
 /// @param messages The messages following the system prompt, oldest first. May be NULL if messageCount is 0.
+/// System messages fail if the chat template of the LLM does not support them here; the current context is then kept.
 /// @return 0 on success, non-0 otherwise.
 LLMVOICE_API int llmvoiceCreateLlmContextWithHistory(const LlmvoiceHandle*, const char* systemPromptUtf8,
                                                      const LlmvoiceMessage* messages, size_t messageCount);
 
 /// @brief Append a message to the chat history, e.g. additional system information.
 /// Nothing is generated; the LLM sees the message with the next submitted prompt.
-/// Fails while a session is in progress or without an LLM context.
+/// Fails while a session is in progress, without an LLM context, or for a system message if the chat template of the LLM does not support any after the system prompt.
 /// @param role LlmvoiceRole
 /// @return 0 on success, non-0 otherwise.
 LLMVOICE_API int llmvoiceAddLlmMessage(const LlmvoiceHandle*, int role, const char* contentUtf8);
