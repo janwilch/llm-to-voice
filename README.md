@@ -16,29 +16,31 @@ Built on [llama.cpp](https://github.com/ggml-org/llama.cpp) (Qwen3 LLM) and [qwe
 
 ## Getting started
 
-From a fresh clone to a talking chat. The [release](https://github.com/janwilch/llm-to-voice/releases) zips do not work out of the box yet ([#14](https://github.com/janwilch/llm-to-voice/issues/14)), so build from source.
+Prebuilt [releases](https://github.com/janwilch/llm-to-voice/releases) are currently broken ([#14](https://github.com/janwilch/llm-to-voice/issues/14)); build from source.
 
-### 1. Install the tools
+### Requirements
 
-You need Git, CMake ≥ 3.20, Ninja, and a C++23 compiler (the presets use Clang) with a standard library that has `<print>`, e.g. libstdc++ ≥ 14. The models take about 4 GB of disk space, the build about 1 GB.
+- CMake ≥ 3.20, Ninja, Git
+- C++23 compiler (the presets use Clang) with a standard library that has `<print>`, e.g. libstdc++ ≥ 14
+- Disk space: 4 GB for the models, 1 GB for the build
 
-**Ubuntu 24.04:**
+Ubuntu 24.04:
 
 ```sh
 sudo apt-get install git curl cmake ninja-build clang g++-14      # g++-14 provides libstdc++ 14, also for Clang
 sudo apt-get install libvulkan-dev glslc spirv-headers            # release-vulkan only
 ```
 
-**Windows:** use the [MSYS2](https://www.msys2.org/) CLANG64 shell for this and all following steps.
+Windows ([MSYS2](https://www.msys2.org/) CLANG64 shell, also for the steps below):
 
 ```sh
 pacman -S git mingw-w64-clang-x86_64-{clang,cmake,ninja}
 pacman -S mingw-w64-clang-x86_64-{vulkan-headers,vulkan-loader,shaderc,spirv-headers}   # release-vulkan only
 ```
 
-### 2. Download the models
+### Models
 
-Run from the repo root:
+From the repo root:
 
 ```sh
 curl -fL --create-dirs -o models/Qwen3-4B-GGUF/Qwen3-4B-Q4_K_M.gguf https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf
@@ -46,33 +48,31 @@ curl -fL --create-dirs -o models/Qwen3-TTS-GGUF/qwen-tokenizer-12hz-Q4_K_M.gguf 
 curl -fL --create-dirs -o models/Qwen3-TTS-GGUF/qwen-talker-1.7b-voicedesign-Q4_K_M.gguf https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF/resolve/main/qwen-talker-1.7b-voicedesign-Q4_K_M.gguf
 ```
 
-Only to clone voices, also download (1.2 GB):
+Voice cloning only (1.2 GB):
 
 ```sh
 curl -fL --create-dirs -o models/Qwen3-TTS-GGUF/qwen-talker-1.7b-base-Q4_K_M.gguf https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF/resolve/main/qwen-talker-1.7b-base-Q4_K_M.gguf
 ```
 
-### 3. Build
-
-Use `release-vulkan` instead of `release` to run on the GPU.
+### Build
 
 ```sh
 cd cpp
-cmake --preset release
+cmake --preset release          # or: debug, release-vulkan (GPU)
 cmake --build --preset release
 ctest --test-dir build/release  # optional
 cd ..
 ```
 
-The library and the REPL end up in `cpp/build/<preset>/bin/`. On Windows, they need no MSYS2 DLLs at runtime, only `vulkan-1.dll` from the GPU driver for `release-vulkan`.
+Output: `cpp/build/<preset>/bin/`. The Windows binaries do not depend on MSYS2 DLLs; `release-vulkan` requires `vulkan-1.dll` from the GPU driver.
 
-### 4. Talk to it
+### Run
 
 ```sh
 cpp/build/release/bin/llmvoice_cpp
 ```
 
-Press Enter to accept voice design, describe a voice, e.g. "An old man with a deep, calm voice.", and press Enter again for a random seed. Once it has warmed up, type a message: the reply is spoken on the default audio device. `/think off` makes replies start sooner. Model logs go to `out/llmvoice.log`.
+Chat REPL. Prompts for TTS mode and voice, then speaks replies on the default audio device. Logs: `out/llmvoice.log`.
 
 | Command | Effect |
 |---|---|
@@ -86,7 +86,10 @@ Ctrl+C cancels a reply; at the prompt it exits.
 
 ## Usage
 
-The whole API is in [`cpp/src/llmvoice.h`](cpp/src/llmvoice.h), including the rules for threads, call order and errors. The [integration guide](docs/integration.md) shows how to use it in an app: audio callbacks, interruptions, saved conversations, latency, other languages and troubleshooting. A minimal pipeline run, where `playAudio` and `sleepMs` stand for your own code:
+- API reference: [`cpp/src/llmvoice.h`](cpp/src/llmvoice.h)
+- Threading, cancellation, chat history, FFI, errors: [`docs/integration.md`](docs/integration.md)
+
+Minimal pipeline run (`playAudio` and `sleepMs` are placeholders):
 
 ```c
 LlmvoiceConfig config = {
@@ -103,7 +106,7 @@ if (voice == NULL
     || llmvoiceCreateLlmContext(voice, "You are a friendly lighthouse keeper.") != 0
     || llmvoiceCreateTtsVoiceDesignContext(voice, 42, "An old man with a deep, calm voice.") != 0
     || llmvoiceWarmup(voice) != 0   // needs the voice
-    || llmvoiceSubmitPipeline(voice, "Hello! Who are you?", true, 1024) != 0) {   // true = no reasoning
+    || llmvoiceSubmitPipeline(voice, "Hello! Who are you?", true, 1024) != 0) {   // noThink, maxTokens
     fprintf(stderr, "%s\n", llmvoiceLastError());
     llmvoiceDestroy(voice);
     return 1;
@@ -117,7 +120,7 @@ while (!llmvoiceIsDone(voice)) {
     playAudio(pcm, frames);
     fwrite(text, 1, bytes, stdout);
     if (frames == 0 && bytes == 0) {
-        sleepMs(5);   // polling does not wait for output
+        sleepMs(5);   // polling is non-blocking
     }
 }
 if (llmvoiceLastError()[0] != '\0') {   // set by llmvoiceIsDone if a stage failed
@@ -127,11 +130,11 @@ if (llmvoiceLastError()[0] != '\0') {   // set by llmvoiceIsDone if a stage fail
 llmvoiceDestroy(voice);
 ```
 
-To clone a voice instead, use `.ttsMode = 0`, the base talker and `llmvoiceCreateTtsBaseContext(voice, wavPath, transcriptPath)`. `/save-voice` in the REPL creates a suitable sample.
+Voice cloning: `.ttsMode = 0`, the base talker and `llmvoiceCreateTtsBaseContext(voice, wavPath, transcriptPath)`. `/save-voice` in the REPL creates a sample.
 
 ## Contributing
 
-[CONTRIBUTING.md](CONTRIBUTING.md) explains how the library works inside, the project layout, and how to test changes.
+Project layout, architecture and tests: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

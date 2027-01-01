@@ -1,6 +1,6 @@
 # Contributing
 
-How the library works inside, and how to change and test it. To set up the tools and build, follow [Getting started](README.md#getting-started); you need the models only to hear the result.
+Setup: [README](README.md#getting-started). The tests do not need the models.
 
 ## Project layout
 
@@ -9,7 +9,7 @@ cpp/
 ├── CMakeLists.txt      dependency setup (one shared ggml) and targets
 ├── patches/            patches applied to the fetched ggml and llama.cpp
 ├── src/
-│   ├── llmvoice.h      public C API: the reference for users
+│   ├── llmvoice.h      public C API
 │   ├── llmvoice.cpp    sessions, worker threads and polling
 │   ├── LlmvoiceInternal.hpp  creates a handle with other backends, for tests
 │   ├── llm/            LLM backend (llama.cpp), chat history
@@ -18,14 +18,14 @@ cpp/
 │   ├── threading/      blocking queue, lock-free PCM ring buffer
 │   ├── logging/        one log for llmvoice and both engines
 │   ├── helpers/        file and enum helpers
-│   └── main.cpp        chat REPL, a user of the C API
+│   └── main.cpp        chat REPL
 └── tests/              Catch2 tests, no models needed
-docs/integration.md     how to use the library in an app
+docs/integration.md     integration guide
 ```
 
-## How a prompt becomes speech
+## Architecture
 
-`llmvoiceSubmitPipeline` starts a session with three threads, connected by queues:
+`llmvoiceSubmitPipeline` starts one session with three worker threads:
 
 ```
 LLM THREAD:        ILlmBackend.synthesizeToQueue(prompt, llmTokenQueue)
@@ -41,17 +41,17 @@ llmvoiceIsDone:    RETURN no thread running AND all outputs drained
 llmvoiceCancel:    cancel backends, close queues, join threads
 ```
 
-`llmvoiceSubmitLlm` runs only the LLM and optionally the segmenter, `llmvoiceSubmitTts` only the TTS.
+`llmvoiceSubmitLlm`: LLM, optionally segmenter. `llmvoiceSubmitTts`: TTS only.
 
-Keep these properties when changing the pipeline:
+Invariants:
 
-- **Every wait can be cancelled.** A thread may block on a full or empty queue, or on a full PCM buffer. Closing the queues and cancelling the backends must wake it, or `llmvoiceCancel` never returns.
-- **A failing stage stops the stages before it,** which would otherwise block on a queue that nobody empties any more.
-- **No exception crosses the C API.** API calls use `guarded`, threads use `startWorker`.
-- **`PollPcm` never blocks,** as it runs in audio callbacks.
-- **Only `llmvoice*` functions are exported.** See the notes on ggml in [`CMakeLists.txt`](cpp/CMakeLists.txt) for why.
+- Every blocking wait in a worker ends when the queues are closed and the backends cancelled.
+- A failing stage cancels the stages before it.
+- No exception crosses the C API (`guarded`) or leaves a worker thread (`startWorker`).
+- `llmvoicePollPcm` does not block.
+- Only `llmvoice*` functions are exported. Reason: ggml notes in [`CMakeLists.txt`](cpp/CMakeLists.txt).
 
-## Test
+## Tests
 
 From `cpp/`:
 
@@ -61,9 +61,11 @@ cmake --build --preset release
 ctest --test-dir build/release --output-on-failure
 ```
 
-`pipeline_test` covers the pipeline through the C API, using the scripted LLM and the tone-generating TTS from `tests/FakeBackends.hpp`. Put tests for anything that involves threads, cancelling or failures there. A test for a known, unfixed bug is tagged `[!shouldfail]`: it starts to fail once the bug is fixed, and the tag can go.
+- `pipeline_test`: the pipeline through the C API, with the backends from `tests/FakeBackends.hpp`. Add tests for threading, cancellation and failures here.
+- `[!shouldfail]` marks tests for known bugs. Remove it with the fix.
+- The real engines are not covered. After changes to `Qwen3Backend` or `Qwen3TtsBackend`, test manually in the REPL: multiple turns, `/think on|off`, Ctrl+C during a reply.
 
-After changes to threading, also run ThreadSanitizer (Linux). It needs Clang's sanitizer runtime, on Ubuntu 24.04 `libclang-rt-18-dev`:
+ThreadSanitizer, required after threading changes (Linux; Ubuntu 24.04: `libclang-rt-18-dev`):
 
 ```sh
 cmake --preset tsan
@@ -71,24 +73,22 @@ cmake --build --preset tsan
 ctest --preset tsan
 ```
 
-No test runs the real engines. After changes to `Qwen3Backend` or `Qwen3TtsBackend`, try the REPL with the real models: a few turns, `/think on` and `off`, and Ctrl+C during a reply.
+CI: Linux and Windows, `release` (with tests) and `release-vulkan` (build only), plus `tsan` on Linux.
 
-CI builds Linux and Windows, each for CPU and Vulkan. It runs the tests in the CPU builds and ThreadSanitizer on Linux, but never generates on a GPU.
+## C API changes
 
-## Change the C API
+- Document preconditions, thread, blocking behaviour and failure state in `llmvoice.h`.
+- Keep [`docs/integration.md`](docs/integration.md) in sync.
+- Keep the ABI of existing structs and functions. Extensible configuration: [#7](https://github.com/janwilch/llm-to-voice/issues/7).
 
-- Document what callers must know in `llmvoice.h`: when it may be called, from which thread, whether it blocks, and the state after a failure.
-- Update [`docs/integration.md`](docs/integration.md) if it changes how the functions are used together.
-- Do not change existing structs or signatures without need, since applications load the library without recompiling. Plans for an extensible configuration are in [#7](https://github.com/janwilch/llm-to-voice/issues/7).
+## Updating llama.cpp or qwentts.cpp
 
-## Update llama.cpp or qwentts.cpp
+1. Change `GIT_TAG` in [`CMakeLists.txt`](cpp/CMakeLists.txt) and recheck the comments on that dependency.
+2. Configure. If a patch does not apply, rebase it, or delete it if it was merged upstream.
+3. Run the tests (`deps_smoke` checks that both engines share one ggml) and the REPL.
 
-Both are pinned to a commit in [`CMakeLists.txt`](cpp/CMakeLists.txt) and share llama.cpp's ggml. The comments there explain what to compare when changing a `GIT_TAG`. Beyond that:
+After editing a patch, delete `_deps/llama_cpp-*` in the build folder and reconfigure.
 
-- If a patch no longer applies, configuring stops. Rebase it, or delete it if upstream has made the same change.
-- After editing a patch, delete `_deps/llama_cpp-*` in the build folder and configure again, because the old version is already applied there.
-- `deps_smoke` checks that both engines still share one ggml. Also try the REPL with the real models.
+## Releases
 
-## Release
-
-Pushing a tag `v*` runs CI and publishes its builds as a GitHub release. See [#14](https://github.com/janwilch/llm-to-voice/issues/14) for the current problems with these zips.
+Pushing a `v*` tag builds and publishes a GitHub release. Known problems: [#14](https://github.com/janwilch/llm-to-voice/issues/14).

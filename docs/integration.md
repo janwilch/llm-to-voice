@@ -1,43 +1,48 @@
-# Integrating llmvoice
+# Integration
 
-How to build the library into an app or game. [`llmvoice.h`](../cpp/src/llmvoice.h) is the reference for what each function requires and guarantees; this guide shows how they work together.
+Function reference: [`llmvoice.h`](../cpp/src/llmvoice.h). Minimal example: [README](../README.md#usage).
 
-- [Add the library](#add-the-library)
-- [Start up](#start-up)
-- [Play audio and show text](#play-audio-and-show-text)
-- [Let the user interrupt](#let-the-user-interrupt)
-- [Trigger actions with tags](#trigger-actions-with-tags)
-- [Save conversations and switch characters](#save-conversations-and-switch-characters)
-- [Reduce the time to first audio](#reduce-the-time-to-first-audio)
-- [Call it from other languages](#call-it-from-other-languages)
-- [Troubleshooting](#troubleshooting)
+## Linking
 
-## Add the library
+Artifacts: `cpp/build/<preset>/bin/llmvoice.{so,dll}`, `cpp/src/llmvoice.h`.
 
-[Build it](../README.md#3-build), then take `llmvoice.so` / `llmvoice.dll` from `cpp/build/<preset>/bin/` and the header `cpp/src/llmvoice.h`. Either load the library at runtime, as most engines and languages do, or link it:
+| Platform | Link | Runtime |
+|---|---|---|
+| Linux | path to `llmvoice.so` (no `lib` prefix, `-lllmvoice` does not work) | rpath or `LD_LIBRARY_PATH` |
+| Windows (MSYS2) | `cpp/build/<preset>/llmvoice.dll.a` | `llmvoice.dll` next to the `.exe` |
 
-- **Linux:** pass the path of `llmvoice.so` to the linker. It has no `lib` prefix, so `-lllmvoice` does not find it.
-- **Windows (MSYS2):** link `cpp/build/<preset>/llmvoice.dll.a` and put `llmvoice.dll` next to your `.exe`.
+Alternatively, load at runtime with `dlopen` / `LoadLibrary`.
 
-## Start up
+## Initialization
 
-Call `llmvoiceSetLogFile` first if you want the model logs in a file instead of on stderr. Then follow the call order at the top of `llmvoice.h`; the [README example](../README.md#usage) shows it in code.
+1. `llmvoiceSetLogFile` (optional; default: stderr)
+2. `llmvoiceCreate`
+3. `llmvoiceCreateLlmContext`
+4. `llmvoiceCreateTtsVoiceDesignContext` or `llmvoiceCreateTtsBaseContext`
+5. `llmvoiceWarmup` (optional)
 
-Create the handle once and keep it. Loading the models, creating an LLM context and warming up all block, for seconds or longer depending on the hardware, so run them on a background thread behind a loading screen. Finish one call before you start the next.
+- Steps 2, 3 and 5 block for seconds. Run them on a background thread, one at a time.
+- `.ttsMode` is fixed per handle. Changing it requires a new handle, which reloads all models.
+- One handle per process at a time.
 
-`.ttsMode` and the talker model are fixed per handle. Changing between voice design and cloning means destroying the handle and creating a new one, which also reloads the LLM.
+## Threading and polling
 
-## Play audio and show text
+| Function | Thread |
+|---|---|
+| `llmvoicePollPcm` | one thread, e.g. the audio callback |
+| `llmvoicePollText`, `llmvoiceIsDone` | one thread, may differ from the PCM thread |
+| `llmvoiceSubmit*`, `llmvoiceCancel`, `llmvoiceDestroy` | any, but never concurrent with a poll (use-after-free) |
+| `llmvoiceIsThinking` | any |
 
-Typically an audio callback takes the PCM, while the main or game loop takes the text. Submitting, cancelling and destroying free the previous session, so they must never overlap with the callback. A mutex ensures that; the callback only *tries* to lock it, so it never waits:
+Example with an audio callback and a main loop:
 
 ```cpp
-LlmvoiceHandle* voice;      // created before the audio device starts, destroyed after it stops
+LlmvoiceHandle* voice;      // must outlive the audio device
 std::mutex sessionMutex;
 bool replying = false;
-std::string reply;          // what the user has seen and heard so far
+std::string reply;          // text whose audio has started
 
-// audio thread; the device runs at LLMVOICE_PCM_SAMPLE_RATE, mono float
+// audio thread; mono float at LLMVOICE_PCM_SAMPLE_RATE
 void audioCallback(float* out, size_t frames) {
     size_t got = 0;
     if (std::unique_lock lock(sessionMutex, std::try_to_lock); lock.owns_lock()) {
@@ -86,24 +91,21 @@ void interrupt() {
 }
 ```
 
-What to expect:
+- `llmvoiceSubmit*` fails until the previous session is fully polled or cancelled.
+- Pipeline: a segment's text is released when the first frame of its audio is polled. Without PCM polling, no text is returned.
+- Text chunks can split UTF-8 characters ([#2](https://github.com/janwilch/llm-to-voice/issues/2)). Concatenate before decoding.
+- `llmvoiceIsDone` does not account for the audio device's own buffer.
+- PCM underruns during a reply: TTS is slower than real time.
 
-- **Text follows the audio.** A segment's text appears when its audio starts, so it works as a subtitle. This also means that no text arrives while nobody polls the audio, e.g. if the device is paused.
-- **A new prompt needs a finished session.** `ask` fails while a reply is still being generated or played. Call `interrupt` first to replace it.
-- **`llmvoiceIsDone` is slightly early.** The audio device still plays its own buffer. Wait for that before closing it.
-- **Text can end in the middle of a character** ([#2](https://github.com/janwilch/llm-to-voice/issues/2)). Collect the bytes as above, or use a decoder that keeps state between chunks.
-- **Gaps in the audio** mean that the TTS is slower than real time on this hardware. Playback can only hide that by starting later.
+## Cancellation
 
-For scripted lines, `llmvoiceSubmitTts` speaks a text without the LLM, and it is not added to the chat history. For text only, use `llmvoiceSubmitLlm`.
+- `llmvoiceCancel` blocks until the worker threads have exited and discards unread output. To keep it off the main loop, move submit, text polling and cancel to a separate thread.
+- The partial reply stays in the chat history, including text that was generated but not played.
 
-## Let the user interrupt
-
-`llmvoiceCancel` waits for the running threads to stop. That can take a noticeable moment, especially on a CPU, and audio is silent meanwhile. If your frame loop cannot afford it, make all text-side calls (`ask`, `update`, `interrupt`) from one separate thread.
-
-The LLM is usually ahead of the voice, so after an interruption the chat history contains sentences the user never heard, and the model assumes they were said. If that matters, replace the last reply with what was heard:
+To truncate the last reply to the played segments:
 
 ```cpp
-// after interrupt(): keeps only the part of the last reply that was heard
+// call after interrupt()
 bool forgetUnheard(const std::string& systemPrompt) {
     size_t count = 0;
     if (llmvoiceGetLlmMessageCount(voice, &count) != 0 || count == 0) {
@@ -118,71 +120,70 @@ bool forgetUnheard(const std::string& systemPrompt) {
     }
     messages.back().contentUtf8 = reply.c_str();
 
-    // copies the messages before it replaces the history they belong to
+    // messages are copied before the history is replaced
     return llmvoiceCreateLlmContextWithHistory(voice, systemPrompt.c_str(), messages.data(), count) == 0;
 }
 ```
 
-`reply` includes the whole segment that was playing. The LLM processes the entire history again here, so this costs time in long conversations. A cheaper alternative is to leave the history as it is and tell the model with `llmvoiceAddLlmMessage`, e.g. as a system message "The user interrupted you after: …".
+This reprocesses the entire history.
 
-## Trigger actions with tags
+## Tags
 
-`{{name}}` tags (letters, digits, underscores) in the LLM's output are returned as text but never spoken. Describe them in the system prompt, for example:
+- Syntax: `{{name}}`, with letters, digits and underscores.
+- Returned by `llmvoicePollText`, not spoken. `llmvoiceSubmitTts` does not filter tags.
+- Must be requested in the system prompt.
+- Released with their segment, i.e. at the start of its audio, regardless of their position in it.
+- Can be split across polls. Parse the accumulated text.
+- No arguments or results. Tool calls: [#3](https://github.com/janwilch/llm-to-voice/issues/3).
 
-> Start a sentence with {{smile}} or {{frown}} when it fits your mood.
+## Chat history
 
-Search the collected text for them rather than each chunk, since a tag can be split between two polls. Remove them before showing the text.
-
-A tag arrives together with its segment, when that segment's audio *starts*, wherever in the segment it stands. For more precise timing, make the segments shorter (see below).
-
-Tags carry no arguments and return no result. Real tool calls are planned in [#3](https://github.com/janwilch/llm-to-voice/issues/3).
-
-## Save conversations and switch characters
-
-**Save:** read the history with `llmvoiceGetLlmMessageCount` and `llmvoiceGetLlmMessage` while no session is in progress, and copy the strings. The system prompt is not part of it, so store that yourself.
-
-**Restore:** pass the system prompt and the messages to `llmvoiceCreateLlmContextWithHistory`.
-
-**Several characters** can share one handle, so the models are loaded only once. To switch, save the current history, then restore the other character's and set their voice with `llmvoiceCreateTts*Context`. All characters have to use the same `.ttsMode`. To keep a designed voice recognisable, always use the same seed and description.
-
-Restoring takes longer the longer the history is, because the LLM has to process all of it.
-
-**Long conversations:** once the history exceeds 80% of `.llmContextSize`, the oldest exchanges are dropped for good and `llmvoiceGetLlmMessage` no longer returns them. Keep your own copy if you need a full transcript. Facts the character must never forget belong in the system prompt.
-
-## Reduce the time to first audio
-
-The first audio needs one complete segment from the LLM and the start of its speech from the TTS. In the order worth trying:
-
-1. **Use the GPU** with the `release-vulkan` preset.
-2. **Skip reasoning** with `noThink = true`. Otherwise the whole reasoning comes before the first word. If you need it, show a progress indicator while `llmvoiceIsThinking` returns true.
-3. **Warm up** before the first prompt.
-4. **Shorten the segments** with `llmvoiceSetSegmenterConfig`. By default, sentences are merged until they have 60 bytes; `(voice, 24, 0)` speaks every sentence on its own. Short segments sound less natural.
-5. **Ask for a short first sentence** in the system prompt.
-
-## Call it from other languages
-
-All functions use the C calling convention. Points that commonly go wrong:
-
-- **`bool` is one byte.** C# marshals it as four by default, so use `[MarshalAs(UnmanagedType.I1)]` for parameters and return values.
-- **`size_t` is pointer-sized:** `nuint` in C#, `c_size_t` in Python's ctypes.
-- **Strings are UTF-8** and NUL-terminated when passed in. On Windows, default string marshalling often uses another encoding.
-- **Do not free returned strings.** Declare the result of `llmvoiceLastError` as a raw pointer and copy the text. Automatic conversion to a C# `string` tries to free it.
-- **Read `llmvoiceLastError` on the thread that made the failing call.** It is stored per thread, and async code may continue on another one.
-- **Polled text is not NUL-terminated.** Use the returned byte count, and a stateful decoder such as `Encoding.UTF8.GetDecoder()` in C# or `codecs.getincrementaldecoder("utf-8")` in Python.
-
-## Troubleshooting
-
-| Symptom | Cause and remedy |
+| Operation | Functions |
 |---|---|
-| No text arrives | The audio is not being polled. |
-| Generation stops partway | One of the two outputs is not being polled. |
-| The reply is empty, without an error | The reasoning used up `maxTokens`. Raise it or set `noThink`. |
-| The reply breaks off | `maxTokens` was reached. |
-| "LLM generation failed: decode failed" | The context is full: prompt, history and reply must fit into `.llmContextSize`. Keep `maxTokens` within 20% of it. |
-| "Cannot submit a new session while another session is in progress" | The previous output has not been polled completely. Keep polling or cancel. |
-| The warmup fails | The voice has not been set, see `llmvoiceLastError`. |
-| The voice changes within a reply | The seed is negative, i.e. random for every segment. |
-| Crash while submitting, cancelling or destroying | The audio callback polls at the same time. |
-| An old error shows up after a cancel | `llmvoiceIsDone` does not update `llmvoiceLastError` after a cancel. Do not read it then. |
+| Save | `llmvoiceGetLlmMessageCount`, `llmvoiceGetLlmMessage`; excludes the system prompt |
+| Restore | `llmvoiceCreateLlmContextWithHistory` |
+| Append without generating | `llmvoiceAddLlmMessage` |
+| Switch character | save, restore the other history, `llmvoiceCreateTts*Context` |
 
-If that does not help, the log file usually says more than the error message, as it includes the output of llama.cpp and qwentts.cpp.
+- Restoring processes the whole history; duration grows with its length.
+- If the history exceeds 80% of `.llmContextSize`, the oldest exchanges are removed permanently. The system prompt is kept.
+- Characters sharing a handle share `.ttsMode`.
+- VoiceDesign: a consistent voice requires the same seed and description.
+
+## Latency
+
+Time to first audio = LLM time for the first segment + TTS time for its first chunk.
+
+| Measure | Effect |
+|---|---|
+| `release-vulkan` preset | runs on the GPU |
+| `noThink = true` | no reasoning before the answer; lower answer quality |
+| `llmvoiceWarmup` | moves one-time initialization out of the first reply |
+| `llmvoiceSetSegmenterConfig(voice, 24, 0)` | no merging of sentences (default: merge up to 60 bytes); less natural speech |
+
+## FFI
+
+| C | Notes |
+|---|---|
+| `bool` | 1 byte. C#: `[MarshalAs(UnmanagedType.I1)]` |
+| `size_t` | C#: `nuint`, ctypes: `c_size_t` |
+| `const char*` parameters | UTF-8, NUL-terminated, copied by the callee |
+| `const char*` from `llmvoiceLastError` | owned by the library, do not free. C#: declare as `IntPtr` |
+| `llmvoicePollText` buffer | not NUL-terminated; use the returned length |
+
+`llmvoiceLastError` is thread-local: call it on the thread of the failed call.
+
+## Errors
+
+| Symptom | Cause |
+|---|---|
+| No text | PCM is not polled |
+| Generation stalls | text or PCM is not polled |
+| Empty reply, no error | `maxTokens` used up by reasoning |
+| Truncated reply, no error | `maxTokens` reached |
+| `LLM generation failed: decode failed` | context full; keep `maxTokens` ≤ 20% of `.llmContextSize` |
+| `Cannot submit a new session while another session is in progress` | previous session not fully polled or cancelled |
+| `llmvoiceWarmup` fails | no voice set |
+| Voice changes between segments | negative seed (= random per segment) |
+| Crash in submit, cancel or destroy | concurrent `llmvoicePollPcm` |
+| Stale `llmvoiceLastError` after cancel | `llmvoiceIsDone` does not update it after a cancel |
