@@ -16,42 +16,63 @@ Built on [llama.cpp](https://github.com/ggml-org/llama.cpp) (Qwen3 LLM) and [qwe
 
 ## Getting started
 
-### Requirements
+From a fresh clone to a talking chat. The [release](https://github.com/janwilch/llm-to-voice/releases) zips do not work out of the box yet ([#14](https://github.com/janwilch/llm-to-voice/issues/14)), so build from source.
 
-- CMake ≥ 3.20, Ninja, and a C++23 compiler (the presets use Clang) with a standard library that has `<print>`, e.g. libstdc++ ≥ 14
-- Git (dependencies are fetched and patched at configure time)
-- About 5 GB of disk space for the models
+### 1. Install the tools
 
-On Ubuntu 24.04 (for Windows, see [below](#running-on-windows)):
+You need Git, CMake ≥ 3.20, Ninja, and a C++23 compiler (the presets use Clang) with a standard library that has `<print>`, e.g. libstdc++ ≥ 14. The models take about 4 GB of disk space, the build about 1 GB.
+
+**Ubuntu 24.04:**
 
 ```sh
-sudo apt-get install git cmake ninja-build clang g++-14            # g++-14 provides libstdc++ 14, also for Clang
+sudo apt-get install git curl cmake ninja-build clang g++-14      # g++-14 provides libstdc++ 14, also for Clang
 sudo apt-get install libvulkan-dev glslc spirv-headers            # release-vulkan only
 ```
 
-### Models
+**Windows:** use the [MSYS2](https://www.msys2.org/) CLANG64 shell for this and all following steps.
 
-The models go into `models/` at the repo root:
+```sh
+pacman -S git mingw-w64-clang-x86_64-{clang,cmake,ninja}
+pacman -S mingw-w64-clang-x86_64-{vulkan-headers,vulkan-loader,shaderc,spirv-headers}   # release-vulkan only
+```
 
-| File | Source | Folder |
-|---|---|---|
-| `Qwen3-4B-Q4_K_M.gguf` | [Qwen/Qwen3-4B-GGUF](https://huggingface.co/Qwen/Qwen3-4B-GGUF) | `models/Qwen3-4B-GGUF/` |
-| `qwen-talker-1.7b-base-Q4_K_M.gguf` (cloning), `qwen-talker-1.7b-voicedesign-Q4_K_M.gguf` (voice design), `qwen-tokenizer-12hz-Q4_K_M.gguf` | [Serveurperso/Qwen3-TTS-GGUF](https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF) | `models/Qwen3-TTS-GGUF/` |
+### 2. Download the models
 
-### Build
+Run from the repo root:
+
+```sh
+curl -fL --create-dirs -o models/Qwen3-4B-GGUF/Qwen3-4B-Q4_K_M.gguf https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf
+curl -fL --create-dirs -o models/Qwen3-TTS-GGUF/qwen-tokenizer-12hz-Q4_K_M.gguf https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF/resolve/main/qwen-tokenizer-12hz-Q4_K_M.gguf
+curl -fL --create-dirs -o models/Qwen3-TTS-GGUF/qwen-talker-1.7b-voicedesign-Q4_K_M.gguf https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF/resolve/main/qwen-talker-1.7b-voicedesign-Q4_K_M.gguf
+```
+
+Only to clone voices, also download (1.2 GB):
+
+```sh
+curl -fL --create-dirs -o models/Qwen3-TTS-GGUF/qwen-talker-1.7b-base-Q4_K_M.gguf https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF/resolve/main/qwen-talker-1.7b-base-Q4_K_M.gguf
+```
+
+### 3. Build
+
+Use `release-vulkan` instead of `release` to run on the GPU.
 
 ```sh
 cd cpp
-cmake --preset release          # or: debug, release-vulkan
+cmake --preset release
 cmake --build --preset release
 ctest --test-dir build/release  # optional
+cd ..
 ```
 
-The library and the CLI end up in `cpp/build/<preset>/bin/`.
+The library and the REPL end up in `cpp/build/<preset>/bin/`. On Windows, they need no MSYS2 DLLs at runtime, only `vulkan-1.dll` from the GPU driver for `release-vulkan`.
 
-### Try it
+### 4. Talk to it
 
-Run the chat REPL from the repo root: `cpp/build/release/bin/llmvoice_cpp`. It asks for a TTS mode and voice, then speaks every reply on the default audio device. Model logs go to `out/llmvoice.log`.
+```sh
+cpp/build/release/bin/llmvoice_cpp
+```
+
+Press Enter to accept voice design, describe a voice, e.g. "An old man with a deep, calm voice.", and press Enter again for a random seed. Once it has warmed up, type a message: the reply is spoken on the default audio device. `/think off` makes replies start sooner. Model logs go to `out/llmvoice.log`.
 
 | Command | Effect |
 |---|---|
@@ -156,15 +177,3 @@ cpp/
 ## License
 
 MIT, see [LICENSE](LICENSE). Third-party components and their licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); the models are licensed under Apache-2.0.
-
-## Running on Windows
-
-Build with the [MSYS2](https://www.msys2.org/) **CLANG64** toolchain. The presets call plain `clang`/`clang++`, so run CMake from the CLANG64 shell or put `C:\msys64\clang64\bin` first on `PATH`.
-
-```sh
-pacman -S mingw-w64-clang-x86_64-{clang,cmake,ninja}
-pacman -S mingw-w64-clang-x86_64-{vulkan-headers,vulkan-loader,shaderc,spirv-headers}   # release-vulkan only
-```
-
-- Build as described above; the output is `cpp\build\<preset>\bin\llmvoice_cpp.exe` and `llmvoice.dll`.
-- The binaries are self-contained: they need no MSYS2 DLLs at runtime, only `vulkan-1.dll` from the GPU driver (for `release-vulkan`).

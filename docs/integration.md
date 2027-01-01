@@ -14,7 +14,7 @@ How to build the library into an app or game. [`llmvoice.h`](../cpp/src/llmvoice
 
 ## Add the library
 
-[Build it](../README.md#build), then take `llmvoice.so` / `llmvoice.dll` from `cpp/build/<preset>/bin/` and the header `cpp/src/llmvoice.h`. Either load the library at runtime, as most engines and languages do, or link it:
+[Build it](../README.md#3-build), then take `llmvoice.so` / `llmvoice.dll` from `cpp/build/<preset>/bin/` and the header `cpp/src/llmvoice.h`. Either load the library at runtime, as most engines and languages do, or link it:
 
 - **Linux:** pass the path of `llmvoice.so` to the linker. It has no `lib` prefix, so `-lllmvoice` does not find it.
 - **Windows (MSYS2):** link `cpp/build/<preset>/llmvoice.dll.a` and put `llmvoice.dll` next to your `.exe`.
