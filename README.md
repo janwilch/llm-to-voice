@@ -2,7 +2,7 @@
 
 A native C/C++ library that turns a prompt into a spoken answer, fully offline. It streams the LLM's reply as text and as voice (mono float PCM, 24 kHz) at the same time, so playback starts after the first (length-configurable) segment instead of after the whole answer.
 
-Built on [llama.cpp](https://github.com/ggml-org/llama.cpp) (Qwen3 LLM) and [qwentts.cpp](https://github.com/ServeurpersoCom/qwentts.cpp) (Qwen3-TTS VoiceDesign and Base), sharing a single ggml runtime and GPU context. Everything ships as one self-contained shared library with a small C API that any language or engine with a C FFI can load, e.g. to give interactive characters a reactive voice.
+Built on [llama.cpp](https://github.com/ggml-org/llama.cpp) (LLM, Qwen3 by default) and [qwentts.cpp](https://github.com/ServeurpersoCom/qwentts.cpp) (Qwen3-TTS VoiceDesign and Base), sharing a single ggml runtime and GPU context. Everything ships as one self-contained shared library with a small C API that any language or engine with a C FFI can load, e.g. to give interactive characters a reactive voice.
 
 ## Features
 
@@ -65,6 +65,8 @@ Voice cloning only (1.2 GB):
 ```sh
 curl -fL --create-dirs -o models/Qwen3-TTS-GGUF/qwen-talker-1.7b-base-Q4_K_M.gguf https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF/resolve/main/qwen-talker-1.7b-base-Q4_K_M.gguf
 ```
+
+Other LLMs: `.llmModelPath` accepts any chat GGUF supported by llama.cpp, see [LLM](docs/integration.md#llm).
 
 ### Build
 

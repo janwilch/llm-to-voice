@@ -12,4 +12,4 @@ struct BackendLifetime {
     ~BackendLifetime() { llama_backend_free(); }
 };
 
-std::unique_ptr<ILlmBackend> createQwen3Backend(const std::string& modelPath, int32_t contextSize);
+std::unique_ptr<ILlmBackend> createLlamaCppBackend(const std::string& modelPath, int32_t contextSize);

@@ -4,7 +4,7 @@
 #include <string>
 #include <string_view>
 
-/// @brief Removes `<think>...</think>` blocks from text that arrives in pieces. Qwen3 emits them, and they should not make it into the final output.
+/// @brief Removes `<think>...</think>` blocks from text that arrives in pieces. The LLM backend marks reasoning this way for every model, and it should not make it into the final output.
 /// A block that is never closed (e.g. cancelled while reasoning) is dropped as well.
 class ThinkFilter {
     static constexpr std::string_view thinkStart = "<think>";

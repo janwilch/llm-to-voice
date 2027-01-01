@@ -2,7 +2,7 @@
 #include "LlmvoiceInternal.hpp"
 #include "helpers/Utf8.hpp"
 #include "llm/ILlmBackend.hpp"
-#include "llm/Qwen3Backend.hpp"
+#include "llm/LlamaCppBackend.hpp"
 #include "logging/Log.hpp"
 #include "segmenter/Segmenter.hpp"
 #include "threading/BlockingQueue.hpp"
@@ -288,10 +288,10 @@ LlmvoiceHandle* llmvoiceCreate(const LlmvoiceConfig* config) {
 
         const auto start = Clock::now();
         // named, so the LLM is always loaded first: the evaluation order of function arguments is unspecified
-        std::unique_ptr<ILlmBackend> llmBackend = createQwen3Backend(config->llmModelPath, config->llmContextSize);
+        std::unique_ptr<ILlmBackend> llmBackend = createLlamaCppBackend(config->llmModelPath, config->llmContextSize);
         std::unique_ptr<ITtsBackend> ttsBackend = createQwen3TtsBackend(config->ttsTalkerPath, config->ttsCodecPath, mode);
         handle = createHandleWithBackends(std::move(llmBackend), std::move(ttsBackend));
-        // scripts/bench.sh parses the timings logged here, in llmvoiceWarmup, llmvoicePollText and Qwen3Backend
+        // scripts/bench.sh parses the timings logged here, in llmvoiceWarmup, llmvoicePollText and LlamaCppBackend
         logLineToFile(std::format("[llmvoice] models loaded in {:.2f} s", secondsSince(start)));
     });
 

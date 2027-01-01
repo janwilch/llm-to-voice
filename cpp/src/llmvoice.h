@@ -141,14 +141,14 @@ LLMVOICE_API void llmvoiceSetSegmenterConfig(LlmvoiceHandle*, size_t minSentence
 /// Both `pollText` and `pollPcm` must be polled: TTS stalls while DEFAULT_QUEUE_CAPA segments of text or more than 30 s of audio are unread.
 /// Each segment's text is only returned by `pollText` once `pollPcm` has returned the start of its audio, so text appears as its audio starts.
 /// Tags of the form `{{name}}` (letters, digits, underscores) in the LLM output are returned by `pollText` but never spoken.
-/// @param noThink Skip the reasoning block: lower latency, lower answer quality.
+/// @param noThink Skip the reasoning block: lower latency, lower answer quality. No effect if the chat template of the LLM does not support it.
 /// @param maxTokens Limit for reasoning + answer. Must be > 0; there is no value for "unlimited".
 /// @return 0 on success, non-0 otherwise.
 LLMVOICE_API int llmvoiceSubmitPipeline(LlmvoiceHandle*, const char* promptUtf8, bool noThink, int maxTokens);
 
 /// @brief Submit a prompt to run only through the LLM and optionally the segmenter.
 /// Only `pollText` will yield output.
-/// @param segment true: cleaned segments (no reasoning, no emoji). false: raw tokens, including the `<think>` block.
+/// @param segment true: cleaned segments (no reasoning, no emoji). false: raw tokens, including the reasoning as `<think>` block.
 /// @param noThink See `llmvoiceSubmitPipeline`.
 /// @param maxTokens See `llmvoiceSubmitPipeline`.
 /// @return 0 on success, non-0 otherwise.

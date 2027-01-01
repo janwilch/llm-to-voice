@@ -12,7 +12,7 @@ cpp/
 │   ├── llmvoice.h      public C API
 │   ├── llmvoice.cpp    sessions, worker threads and polling
 │   ├── LlmvoiceInternal.hpp  creates a handle with other backends, for tests
-│   ├── llm/            LLM backend (llama.cpp), chat history
+│   ├── llm/            LLM backend (llama.cpp), chat template, chat history
 │   ├── tts/            TTS backend (qwentts.cpp)
 │   ├── segmenter/      text → speakable segments, <think> blocks, {{tags}}
 │   ├── threading/      blocking queue, lock-free PCM ring buffer
@@ -63,8 +63,9 @@ ctest --test-dir build/release --output-on-failure
 ```
 
 - `pipeline_test`: the pipeline through the C API, with the backends from `tests/FakeBackends.hpp`. Add tests for threading, cancellation and failures here.
+- `chat_template_test`: prompts for the chat templates shipped with llama.cpp.
 - `[!shouldfail]` marks tests for known bugs. Remove it with the fix.
-- The real engines are only covered by the [benchmark](README.md#benchmark), which fails on errors, not on slow results. After changes to `Qwen3Backend` or `Qwen3TtsBackend`, test manually in the REPL: multiple turns, `/think on|off`, Ctrl+C during a reply.
+- The real engines are only covered by the [benchmark](README.md#benchmark), which fails on errors, not on slow results. After changes to `LlamaCppBackend` or `Qwen3TtsBackend`, test manually in the REPL: multiple turns, `/think on|off`, Ctrl+C during a reply.
 
 ThreadSanitizer, required after threading changes (Linux; Ubuntu 24.04: `libclang-rt-18-dev`):
 

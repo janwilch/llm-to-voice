@@ -57,6 +57,37 @@ inline void appendMessage(std::vector<ChatMessage>& history, ChatMessage message
     history.push_back(std::move(message));
 }
 
+/// @brief Rearranges the history for chat templates that only accept one system prompt, followed by alternating user and assistant messages.
+/// Later system messages move into the next user message, and consecutive messages of the same role are merged. The last message must be from the user.
+[[nodiscard]] inline std::vector<ChatMessage> toAlternating(const std::vector<ChatMessage>& history) {
+    std::vector<ChatMessage> result;
+    std::string systemInfo; // for the next user message
+
+    const auto join = [](std::string& text, const std::string& next) {
+        text += text.empty() || next.empty() ? "" : "\n\n";
+        text += next;
+    };
+
+    for (const ChatMessage& message : history) {
+        if (message.role == ChatRole::System && !result.empty()) {
+            join(systemInfo, message.content);
+            continue;
+        }
+
+        if (message.role == ChatRole::Assistant && (result.empty() || result.back().role == ChatRole::System)) {
+            result.push_back({ .role = ChatRole::User, .content = "" }); // e.g. a greeting
+        }
+        if (result.empty() || result.back().role != message.role) {
+            result.push_back({ .role = message.role, .content = "" });
+        }
+        if (message.role == ChatRole::User) {
+            join(result.back().content, std::exchange(systemInfo, {}));
+        }
+        join(result.back().content, message.content);
+    }
+    return result;
+}
+
 /// @brief Removes the oldest exchange, i.e. everything between the system prompt at [0] and the next exchange.
 /// An exchange starts with a user message, including any system messages right before it.
 /// @return `false` if there is no later exchange, so nothing was removed.
