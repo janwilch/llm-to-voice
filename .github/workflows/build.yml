@@ -75,9 +75,36 @@ jobs:
             cpp/build/${{ matrix.preset }}/bin/llmvoice.dll
           if-no-files-found: error
 
+  # Data races in the pipeline, found by ThreadSanitizer. Fake backends, so the engines' own threads are not covered.
+  tsan:
+    name: linux / tsan
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cpp
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang ninja-build
+          # the sanitizer runtime is packaged per Clang version
+          sudo apt-get install -y "libclang-rt-$(clang -dumpversion | cut -d. -f1)-dev"
+
+      - name: Configure
+        run: cmake --preset tsan
+
+      - name: Build
+        run: cmake --build --preset tsan
+
+      - name: Test
+        run: ctest --preset tsan
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, tsan]
     runs-on: ubuntu-latest
     permissions:
       contents: write

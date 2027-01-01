@@ -236,6 +236,8 @@ include(Catch)
 
 enable_testing()
 
+# The label "threads" marks the tests that the tsan preset runs.
+
 # Links libllama and qwen-core into one binary and checks they share one ggml
 # with one GGML_MAX_NAME. If this builds and passes, the collision is solved.
 add_executable(deps_smoke tests/deps_smoke.cpp)
@@ -246,7 +248,7 @@ catch_discover_tests(deps_smoke)
 # a thread library and runs in milliseconds.
 add_executable(segmenter_test tests/segmenter_test.cpp)
 target_link_libraries(segmenter_test PRIVATE Threads::Threads Catch2::Catch2WithMain)
-catch_discover_tests(segmenter_test)
+catch_discover_tests(segmenter_test PROPERTIES LABELS threads)
 
 # Header-only and model-free as well.
 add_executable(chat_history_test tests/chat_history_test.cpp)
@@ -263,7 +265,7 @@ catch_discover_tests(benchmark_test)
 # loads no model. The timeout turns a deadlock into a failure.
 add_executable(pipeline_test tests/pipeline_test.cpp)
 target_link_libraries(pipeline_test PRIVATE llmvoice-objects Catch2::Catch2WithMain)
-catch_discover_tests(pipeline_test PROPERTIES TIMEOUT 60)
+catch_discover_tests(pipeline_test PROPERTIES TIMEOUT 60 LABELS threads)
 
 message(STATUS "llama.cpp   vendored at ${llama_cpp_SOURCE_DIR}")
 message(STATUS "qwentts.cpp vendored at ${qwentts_cpp_SOURCE_DIR}")
