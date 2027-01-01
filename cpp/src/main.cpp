@@ -33,11 +33,28 @@
 
 namespace {
 
-const std::string modelsDir = QWEN_DEFAULT_MODELS_DIR;
-const std::string llmModel = modelsDir + "/Qwen3-4B-GGUF/Qwen3-4B-Q4_K_M.gguf";
-const std::string talkerModelVoiceDesign = modelsDir + "/Qwen3-TTS-GGUF/qwen-talker-1.7b-voicedesign-Q4_K_M.gguf";
-const std::string talkerModelBase = modelsDir + "/Qwen3-TTS-GGUF/qwen-talker-1.7b-base-Q4_K_M.gguf";
-const std::string codecModel = modelsDir + "/Qwen3-TTS-GGUF/qwen-tokenizer-12hz-Q4_K_M.gguf";
+constexpr std::string_view defaultModelsDir = "models";
+
+/// @brief Model files below the models folder, as UTF-8 paths.
+struct ModelPaths {
+    std::string llm;
+    std::string talkerVoiceDesign;
+    std::string talkerBase;
+    std::string codec;
+
+    explicit ModelPaths(const std::filesystem::path& dir)
+        : llm(toUtf8(dir / "Qwen3-4B-GGUF/Qwen3-4B-Q4_K_M.gguf")),
+          talkerVoiceDesign(toUtf8(dir / "Qwen3-TTS-GGUF/qwen-talker-1.7b-voicedesign-Q4_K_M.gguf")),
+          talkerBase(toUtf8(dir / "Qwen3-TTS-GGUF/qwen-talker-1.7b-base-Q4_K_M.gguf")),
+          codec(toUtf8(dir / "Qwen3-TTS-GGUF/qwen-tokenizer-12hz-Q4_K_M.gguf")) {}
+
+private:
+    /// @brief The C API expects UTF-8, but path::string() returns the ANSI code page on Windows.
+    static std::string toUtf8(const std::filesystem::path& path) {
+        const std::u8string text = path.generic_u8string();
+        return { text.begin(), text.end() };
+    }
+};
 
 // the history is trimmed to 80% of the context, so a reply must fit in the remaining 20%
 // (reasoning counts as reply: it can take thousands of tokens)
@@ -292,7 +309,7 @@ Ctrl+C cancels a reply; at the prompt it exits.)";
 
 class Repl {
 public:
-    Repl() {
+    explicit Repl(const std::filesystem::path& modelsDir) : models(modelsDir) {
         // ~60 s, so recording rarely reallocates on the audio thread
         playback.recorded.reserve(LLMVOICE_PCM_SAMPLE_RATE * 60);
     }
@@ -355,6 +372,8 @@ public:
     }
 
 private:
+    ModelPaths models;
+
     PlaybackContext playback; // declared before the device: outlives it
     ma_device device {};
     bool deviceStarted = false;
@@ -423,10 +442,10 @@ private:
 
         std::println("loading models...");
         const LlmvoiceConfig config {
-            .llmModelPath = llmModel.c_str(),
+            .llmModelPath = models.llm.c_str(),
             .llmContextSize = llmContextSize,
-            .ttsTalkerPath = talker == talkerVoiceDesign ? talkerModelVoiceDesign.c_str() : talkerModelBase.c_str(),
-            .ttsCodecPath = codecModel.c_str(),
+            .ttsTalkerPath = talker == talkerVoiceDesign ? models.talkerVoiceDesign.c_str() : models.talkerBase.c_str(),
+            .ttsCodecPath = models.codec.c_str(),
             .ttsMode = talker
         };
 
@@ -841,11 +860,19 @@ private:
 
 } // namespace
 
-int main() {
+int main(const int argc, const char* const* argv) {
+    const std::string_view argument = argc > 1 ? argv[1] : defaultModelsDir;
+    const bool help = argument == "-h" || argument == "--help";
+    if (help || argc > 2 || argument.empty() || argument.front() == '-') {
+        std::println(help ? stdout : stderr,
+            "usage: llmvoice_cpp [models folder]   (default: {}, in the working directory)", defaultModelsDir);
+        return help ? 0 : 2;
+    }
+
     installInterruptHandler();
 
     try {
-        Repl repl;
+        Repl repl { std::filesystem::path(argument) };
         return repl.run();
     }
     catch (const std::exception& ex) {

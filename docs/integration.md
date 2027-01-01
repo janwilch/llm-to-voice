@@ -4,14 +4,14 @@ Function reference: [`llmvoice.h`](../cpp/src/llmvoice.h). Minimal example: [REA
 
 ## Linking
 
-Artifacts: `cpp/build/<preset>/bin/llmvoice.{so,dll}`, `cpp/src/llmvoice.h`.
+Artifacts: `cpp/build/<preset>/bin/llmvoice.{so,dll}`, `cpp/src/llmvoice.h`. The [release](https://github.com/janwilch/llm-to-voice/releases) zips contain the same files, including `llmvoice.dll.a`, in one folder.
 
 | Platform | Link | Runtime |
 |---|---|---|
 | Linux | path to `llmvoice.so` (no `lib` prefix, `-lllmvoice` does not work) | rpath or `LD_LIBRARY_PATH` |
 | Windows (MSYS2) | `cpp/build/<preset>/llmvoice.dll.a` | `llmvoice.dll` next to the `.exe` |
 
-For runtime loading (`dlopen`, `LoadLibrary`, P/Invoke), the library alone is sufficient. On Windows, `llmvoice.dll` from a [release](https://github.com/janwilch/llm-to-voice/releases) can be used; take `llmvoice.h` from the same tag.
+For runtime loading (`dlopen`, `LoadLibrary`, P/Invoke), the library alone is sufficient.
 
 ## Initialization
 

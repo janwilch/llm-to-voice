@@ -16,9 +16,21 @@ Built on [llama.cpp](https://github.com/ggml-org/llama.cpp) (Qwen3 LLM) and [qwe
 
 ## Getting started
 
-Prebuilt [releases](https://github.com/janwilch/llm-to-voice/releases): `llmvoice.dll` is usable, the REPL and the Linux build are not ([#14](https://github.com/janwilch/llm-to-voice/issues/14)). For those, build from source.
+Download a release or build from source. Either way, the [models](#models) are a separate download (4 GB).
 
-### Requirements
+### Download
+
+[Releases](https://github.com/janwilch/llm-to-voice/releases) from v1.3.0 on contain the library, `llmvoice.h` and the REPL:
+
+| Zip | Runs on |
+|---|---|
+| `llmvoice-linux-release` | CPU; x86-64 with AVX2, glibc ≥ 2.39 and libstdc++ ≥ 14 (e.g. Ubuntu 24.04) |
+| `llmvoice-windows-release` | CPU; x86-64 with AVX2 |
+| `llmvoice-*-release-vulkan` | as above, plus GPU; requires the Vulkan loader (Ubuntu: `libvulkan1`, Windows: part of the GPU driver) |
+
+Unpack, download the models into the same folder and [run](#run) `./llmvoice_cpp` there.
+
+### Build requirements
 
 - CMake ≥ 3.20, Ninja, Git
 - C++23 compiler (the presets use Clang) with a standard library that has `<print>`, e.g. libstdc++ ≥ 14
@@ -40,7 +52,7 @@ pacman -S mingw-w64-clang-x86_64-{vulkan-headers,vulkan-loader,shaderc,spirv-hea
 
 ### Models
 
-From the repo root:
+From the repo root, or the folder of the unpacked release:
 
 ```sh
 curl -fL --create-dirs -o models/Qwen3-4B-GGUF/Qwen3-4B-Q4_K_M.gguf https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf
@@ -69,7 +81,7 @@ Output: `cpp/build/<preset>/bin/`. The Windows binaries do not depend on MSYS2 D
 ### Run
 
 ```sh
-cpp/build/release/bin/llmvoice_cpp
+cpp/build/release/bin/llmvoice_cpp [models folder]   # default: models/ in the working directory
 ```
 
 Chat REPL. Prompts for TTS mode and voice, then speaks replies on the default audio device. Logs: `out/llmvoice.log`.

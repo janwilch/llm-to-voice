@@ -16,8 +16,9 @@ jobs:
         os-name: [linux, windows]
         preset: [release, release-vulkan]
         include:
+          # Not ubuntu-latest: the glibc here is the oldest one that the release runs with.
           - os-name: linux
-            runner: ubuntu-latest
+            runner: ubuntu-24.04
           - os-name: windows
             runner: windows-latest
     defaults:
@@ -32,7 +33,7 @@ jobs:
         if: matrix.os-name == 'linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang ninja-build
+          sudo apt-get install -y clang g++-14 ninja-build
           if [ "${{ matrix.preset }}" = release-vulkan ]; then
             sudo apt-get install -y libvulkan-dev glslc spirv-headers
           fi
@@ -53,8 +54,9 @@ jobs:
             mingw-w64-clang-x86_64-shaderc
             mingw-w64-clang-x86_64-spirv-headers
 
+      # GGML_NATIVE=OFF: target any x86-64 CPU with AVX2, not just those like the runner's.
       - name: Configure
-        run: cmake --preset ${{ matrix.preset }}
+        run: cmake --preset ${{ matrix.preset }} -DGGML_NATIVE=OFF
 
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }}
@@ -64,16 +66,60 @@ jobs:
         if: matrix.preset == 'release'
         run: ctest --test-dir build/${{ matrix.preset }} --output-on-failure
 
+      # Zipped here, as upload-artifact does not keep the executable permission.
+      - name: Package
+        run: |
+          build=build/${{ matrix.preset }}
+          if [ "${{ matrix.os-name }}" = windows ]; then
+            files="$build/bin/llmvoice_cpp.exe $build/bin/llmvoice.dll $build/llmvoice.dll.a"
+          else
+            files="$build/bin/llmvoice_cpp $build/bin/llmvoice.so"
+          fi
+          mkdir package
+          cp $files src/llmvoice.h ../LICENSE ../THIRD_PARTY_NOTICES.md package/
+          cd package
+          cmake -E tar cf "../llmvoice-${{ matrix.os-name }}-${{ matrix.preset }}.zip" --format=zip -- *
+
       - uses: actions/upload-artifact@v5
         with:
           name: llmvoice-${{ matrix.os-name }}-${{ matrix.preset }}
-          # Just the deliverables, not the test executables next to them.
-          path: |
-            cpp/build/${{ matrix.preset }}/bin/llmvoice_cpp
-            cpp/build/${{ matrix.preset }}/bin/llmvoice_cpp.exe
-            cpp/build/${{ matrix.preset }}/bin/llmvoice.so
-            cpp/build/${{ matrix.preset }}/bin/llmvoice.dll
+          path: cpp/llmvoice-${{ matrix.os-name }}-${{ matrix.preset }}.zip
           if-no-files-found: error
+
+  # The Linux zips start on a plain Ubuntu, without the build tools. No models: only up to the first prompt.
+  package-test:
+    name: linux / ${{ matrix.preset }} zip
+    needs: build
+    runs-on: ubuntu-24.04
+    container: ubuntu:24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [release, release-vulkan]
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: llmvoice-linux-${{ matrix.preset }}
+
+      - name: Install unzip and the Vulkan loader
+        run: |
+          apt-get update
+          apt-get install -y unzip
+          if [ "${{ matrix.preset }}" = release-vulkan ]; then
+            apt-get install -y libvulkan1
+          fi
+
+      - name: Start the REPL
+        run: |
+          unzip "llmvoice-linux-${{ matrix.preset }}.zip" -d unpacked
+          cd unpacked
+          output=$(./llmvoice_cpp < /dev/null)
+          echo "$output"
+          grep -F "TTS mode [" <<< "$output"
 
   # Data races in the pipeline, found by ThreadSanitizer. Fake backends, so the engines' own threads are not covered.
   tsan:
@@ -104,7 +150,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, tsan]
+    needs: [build, package-test, tsan]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -112,12 +158,12 @@ jobs:
       - uses: actions/download-artifact@v5
         with:
           path: dist
+          merge-multiple: true
 
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd dist
-          for d in llmvoice-*; do (cd "$d" && zip -r "../$d.zip" .); done
           gh release create "${{ github.ref_name }}" *.zip \
             --repo "${{ github.repository }}" --title "${{ github.ref_name }}" --generate-notes

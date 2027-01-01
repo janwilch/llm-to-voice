@@ -212,10 +212,9 @@ add_executable(llmvoice_cpp src/main.cpp)
 
 target_link_libraries(llmvoice_cpp PRIVATE llmvoice llmvoice-audio)
 
-target_compile_definitions(
-    llmvoice_cpp PRIVATE
-    QWEN_DEFAULT_MODELS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../models"
-)
+# Look for llmvoice.so next to the executable, not at its absolute build path,
+# so that the bin folder can be moved and distributed.
+set_target_properties(llmvoice_cpp PROPERTIES BUILD_RPATH_USE_ORIGIN ON)
 
 # --- Test dependencies --------------------------------------------------------
 #
