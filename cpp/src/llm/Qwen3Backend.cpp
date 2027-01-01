@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <format>
 #include <memory>
@@ -429,10 +430,16 @@ public:
             ~ClearThinking() { thinking = false; }
         } clearThinking { _thinking };
 
+        using Clock = std::chrono::steady_clock;
+        using Seconds = std::chrono::duration<double>;
+        const auto start = Clock::now();
+
         decodeAllHistory(true, noThink);
 
         llama_token next = llama_sampler_sample(_sampler.get(), _context.get(), -1);
-        for (int32_t i = 0; i < maxTokens && !_cancelled; i++) {
+        const auto firstToken = Clock::now();
+        int32_t tokenCount = 0;
+        for (; tokenCount < maxTokens && !_cancelled; tokenCount++) {
             if (llama_vocab_is_eog(_vocab, next)) {
                 break;
             }
@@ -457,6 +464,11 @@ public:
 
             _committed.push_back(next);
             next = llama_sampler_sample(_sampler.get(), _context.get(), -1);
+        }
+
+        if (tokenCount > 0) {
+            logLineToFile(std::format("[llmvoice] LLM: {} tokens, first after {:.2f} s, {:.1f} tokens/s", tokenCount,
+                Seconds(firstToken - start).count(), tokenCount / Seconds(Clock::now() - firstToken).count()));
         }
     }
 

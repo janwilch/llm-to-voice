@@ -254,12 +254,6 @@ add_executable(chat_history_test tests/chat_history_test.cpp)
 target_link_libraries(chat_history_test PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(chat_history_test)
 
-# Header-only and model-free, like the segmenter. dlopen (libdl) is only for
-# the optional NVML lookup; psapi gives the process memory counters on Windows.
-add_executable(benchmark_test tests/benchmark_test.cpp)
-target_link_libraries(benchmark_test PRIVATE ${CMAKE_DL_LIBS} $<$<PLATFORM_ID:Windows>:psapi> Catch2::Catch2WithMain)
-catch_discover_tests(benchmark_test)
-
 # The whole pipeline behind the C API, with fake backends: links the engines but
 # loads no model. The timeout turns a deadlock into a failure.
 add_executable(pipeline_test tests/pipeline_test.cpp)

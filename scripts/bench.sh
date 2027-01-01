@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# Benchmarks the real models through the REPL (voice-design mode) and keeps the generated text and audio.
+#
+# usage: scripts/bench.sh [llmvoice_cpp] [models folder]
+# Output: out/bench/ in the working directory. Needs no audio device. Windows: run in the MSYS2 shell.
+set -euo pipefail
+export LC_ALL=C
+
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+exe=${1:-$repo/cpp/build/release/bin/llmvoice_cpp}
+models=${2:-$repo/models}
+
+fail() {
+    echo "benchmark failed: $*" >&2
+    exit 1
+}
+
+command -v "$exe" > /dev/null || fail "$exe not found, build it first or pass its path"
+[ -d "$models" ] || fail "models folder $models not found"
+exe=$(cd "$(dirname "$exe")" && pwd)/$(basename "$exe")
+models=$(cd "$models" && pwd)
+
+out=$PWD/out/bench
+mkdir -p "$out"
+cd "$out" # the REPL writes its log to out/ in the working directory
+rm -rf tts pipeline out input.txt repl.txt stderr.txt llmvoice.log results.md
+
+# Replies should stay below 30 s of audio: beyond that, TTS waits for the playback, which distorts its timing.
+prompt="Describe the sea in three short sentences."
+cat > input.txt <<EOF
+voice-design
+An old man with a deep, calm voice.
+42
+/think off
+/save-voice tts The old lighthouse has guided ships along this coast for more than a hundred years.
+/save-voice pipeline
+$prompt
+/tts-mode off
+/clear
+$prompt
+/quit
+EOF
+
+echo "benchmarking, this takes a few minutes on a CPU..."
+"$exe" "$models" < input.txt > repl.txt 2> stderr.txt &
+pid=$!
+trap 'kill "$pid" 2> /dev/null || true' EXIT
+
+# the kernel tracks the peak itself, so the last sample counts; Linux only
+peakKb=
+while kill -0 "$pid" 2> /dev/null; do
+    sample=$(awk '/^VmHWM/ { print $2 }' "/proc/$pid/status" 2> /dev/null || true)
+    peakKb=${sample:-$peakKb}
+    sleep 0.5
+done
+status=0
+wait "$pid" || status=$?
+trap - EXIT
+[ -f out/llmvoice.log ] && mv out/llmvoice.log . && rmdir out
+
+if [ "$status" -ne 0 ]; then
+    tail -n 5 stderr.txt >&2
+    fail "the REPL exited with $status, see $out"
+fi
+# the REPL survives failed commands
+if grep -E '^error: |^(> )*[a-z ]+ failed: |voice not saved' repl.txt >&2; then
+    fail "see $out"
+fi
+for dir in tts pipeline; do
+    # 44 bytes: WAV header without audio
+    [ -f $dir/sample.wav ] && [ "$(wc -c < $dir/sample.wav)" -gt 44 ] || fail "no audio in $out/$dir"
+    [ -s $dir/transcript.txt ] || fail "no text in $out/$dir"
+done
+
+# First capture group of every matching log line.
+logged() {
+    sed -nE "s/.*$1.*/\1/p" llmvoice.log
+}
+
+load=$(logged 'models loaded in ([0-9.]+) s')
+warmup=$(logged 'warmup took ([0-9.]+) s')
+firstAudio=$(logged 'first audio after ([0-9.]+) s')
+# LLM: pipeline, then alone
+firstToken=$(logged 'LLM: [0-9]+ tokens, first after ([0-9.]+) s' | sed -n 2p)
+tokenRates=$(logged 'LLM: .* ([0-9.]+) tokens\/s')
+# TTS, one line per segment: warmup, the fixed text, then the pipeline
+rtfs=$(logged '\[Perf\] Total .*RTF ([0-9.]+)')
+pipelineRtfs=$(sed -n '3,$p' <<< "$rtfs" | paste -sd ' ' -)
+
+for value in "$load" "$warmup" "$firstAudio" "$firstToken" "$(sed -n 2p <<< "$tokenRates")" "$pipelineRtfs"; do
+    [ -n "$value" ] || fail "timings are missing in $out/llmvoice.log"
+done
+
+cpu=$(sed -nE 's/^model name[^:]*: *//p' /proc/cpuinfo 2> /dev/null | head -n 1 || true)
+peak=$([ -n "$peakKb" ] && awk "BEGIN { printf \"%.1f GB\", $peakKb / 1024 / 1024 }" || echo "n/a")
+
+cat > results.md <<EOF
+| Benchmark | Result |
+|---|---|
+| Commit | $(git -C "$repo" rev-parse --short HEAD 2> /dev/null || echo unknown) |
+| CPU | ${cpu:-unknown}, $(nproc) threads |
+| TTS backend | $(logged 'Talker backend: ([^ (]+)') |
+| Model load | $load s |
+| Warmup | $warmup s |
+| LLM alone: first token | $firstToken s |
+| LLM alone: speed | $(sed -n 2p <<< "$tokenRates") tokens/s |
+| TTS alone: real-time factor¹ | $(sed -n 2p <<< "$rtfs") |
+| Pipeline: first audio | $firstAudio s |
+| Pipeline: LLM speed | $(sed -n 1p <<< "$tokenRates") tokens/s |
+| Pipeline: TTS real-time factor¹, per segment | $pipelineRtfs |
+| Peak RAM | $peak |
+
+¹ Generation time / audio duration: below 1 is faster than real time.
+
+Reply: $(cat pipeline/transcript.txt)
+EOF
+
+cat results.md
+echo
+echo "text, audio and logs: $out"
