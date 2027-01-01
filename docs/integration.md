@@ -11,7 +11,7 @@ Artifacts: `cpp/build/<preset>/bin/llmvoice.{so,dll}`, `cpp/src/llmvoice.h`.
 | Linux | path to `llmvoice.so` (no `lib` prefix, `-lllmvoice` does not work) | rpath or `LD_LIBRARY_PATH` |
 | Windows (MSYS2) | `cpp/build/<preset>/llmvoice.dll.a` | `llmvoice.dll` next to the `.exe` |
 
-Alternatively, load at runtime with `dlopen` / `LoadLibrary`.
+For runtime loading (`dlopen`, `LoadLibrary`, P/Invoke), the library alone is sufficient. On Windows, `llmvoice.dll` from a [release](https://github.com/janwilch/llm-to-voice/releases) can be used; take `llmvoice.h` from the same tag.
 
 ## Initialization
 
@@ -21,9 +21,11 @@ Alternatively, load at runtime with `dlopen` / `LoadLibrary`.
 4. `llmvoiceCreateTtsVoiceDesignContext` or `llmvoiceCreateTtsBaseContext`
 5. `llmvoiceWarmup` (optional)
 
-- Steps 2, 3 and 5 block for seconds. Run them on a background thread, one at a time.
+- All steps block; 2 and 5 take seconds. Run them on a background thread, one at a time.
+- Vulkan: the first launch on a machine takes considerably longer, as the driver compiles and caches the shaders.
 - `.ttsMode` is fixed per handle. Changing it requires a new handle, which reloads all models.
-- One handle per process at a time.
+- Each handle loads its own copy of the models. Share one handle between characters, see [Chat history](#chat-history).
+- `llmvoiceDestroy` also blocks.
 
 ## Threading and polling
 
@@ -32,6 +34,7 @@ Alternatively, load at runtime with `dlopen` / `LoadLibrary`.
 | `llmvoicePollPcm` | one thread, e.g. the audio callback |
 | `llmvoicePollText`, `llmvoiceIsDone` | one thread, may differ from the PCM thread |
 | `llmvoiceSubmit*`, `llmvoiceCancel`, `llmvoiceDestroy` | any, but never concurrent with a poll (use-after-free) |
+| `llmvoiceCreateLlmContext*`, `llmvoiceCreateTts*Context`, `llmvoiceWarmup` | any, but only without a session in progress (not checked by the library) |
 | `llmvoiceIsThinking` | any |
 
 Example with an audio callback and a main loop:
@@ -95,7 +98,7 @@ void interrupt() {
 - Pipeline: a segment's text is released when the first frame of its audio is polled. Without PCM polling, no text is returned.
 - Text chunks can split UTF-8 characters ([#2](https://github.com/janwilch/llm-to-voice/issues/2)). Concatenate before decoding.
 - `llmvoiceIsDone` does not account for the audio device's own buffer.
-- PCM underruns during a reply: TTS is slower than real time.
+- `llmvoicePollPcm` returns fewer frames than requested until the first segment is ready, and whenever generation falls behind playback. Fill the rest with silence.
 
 ## Cancellation
 
@@ -158,7 +161,7 @@ Time to first audio = LLM time for the first segment + TTS time for its first ch
 |---|---|
 | `release-vulkan` preset | runs on the GPU |
 | `noThink = true` | no reasoning before the answer; lower answer quality |
-| `llmvoiceWarmup` | moves one-time initialization out of the first reply |
+| `llmvoiceWarmup` | moves one-time initialization (e.g. shader compilation) out of the first reply |
 | `llmvoiceSetSegmenterConfig(voice, 24, 0)` | no merging of sentences (default: merge up to 60 bytes); less natural speech |
 
 ## FFI
@@ -167,8 +170,9 @@ Time to first audio = LLM time for the first segment + TTS time for its first ch
 |---|---|
 | `bool` | 1 byte. C#: `[MarshalAs(UnmanagedType.I1)]` |
 | `size_t` | C#: `nuint`, ctypes: `c_size_t` |
-| `const char*` parameters | UTF-8, NUL-terminated, copied by the callee |
-| `const char*` from `llmvoiceLastError` | owned by the library, do not free. C#: declare as `IntPtr` |
+| `const char*` parameters and config fields | UTF-8, NUL-terminated, copied by the callee. C#: `[MarshalAs(UnmanagedType.LPUTF8Str)]` |
+| `const char*` from `llmvoiceLastError`, `llmvoiceGetLlmMessage` | owned by the library, do not free. C#: declare as `IntPtr`, read with `Marshal.PtrToStringUTF8` |
+| `LlmvoiceMessage` array | C#: declare `contentUtf8` as `IntPtr` and marshal the array manually; IL2CPP cannot marshal arrays of structs with strings |
 | `llmvoicePollText` buffer | not NUL-terminated; use the returned length |
 
 `llmvoiceLastError` is thread-local: call it on the thread of the failed call.
@@ -179,7 +183,7 @@ Time to first audio = LLM time for the first segment + TTS time for its first ch
 |---|---|
 | No text | PCM is not polled |
 | Generation stalls | text or PCM is not polled |
-| Empty reply, no error | `maxTokens` used up by reasoning |
+| Empty reply, no error | `maxTokens` used up by reasoning, or ≤ 0 |
 | Truncated reply, no error | `maxTokens` reached |
 | `LLM generation failed: decode failed` | context full; keep `maxTokens` ≤ 20% of `.llmContextSize` |
 | `Cannot submit a new session while another session is in progress` | previous session not fully polled or cancelled |

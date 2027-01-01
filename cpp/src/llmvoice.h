@@ -64,7 +64,7 @@ typedef struct {
 /// @return 0 on success, non-0 otherwise, see `llmvoiceLastError`.
 LLMVOICE_API int llmvoiceSetLogFile(const char* pathUtf8);
 
-/// @brief Load the models. Blocking. At most one handle per process at a time.
+/// @brief Load the models. Blocking. Each handle loads its own copy of the models.
 /// @return NULL on failure, see `llmvoiceLastError`.
 LLMVOICE_API LlmvoiceHandle* llmvoiceCreate(const LlmvoiceConfig*);
 
@@ -142,7 +142,7 @@ LLMVOICE_API void llmvoiceSetSegmenterConfig(LlmvoiceHandle*, size_t minSentence
 /// Each segment's text is only returned by `pollText` once `pollPcm` has returned the start of its audio, so text appears as its audio starts.
 /// Tags of the form `{{name}}` (letters, digits, underscores) in the LLM output are returned by `pollText` but never spoken.
 /// @param noThink Skip the reasoning block: lower latency, lower answer quality.
-/// @param maxTokens Limit for reasoning + answer.
+/// @param maxTokens Limit for reasoning + answer. Must be > 0; there is no value for "unlimited".
 /// @return 0 on success, non-0 otherwise.
 LLMVOICE_API int llmvoiceSubmitPipeline(LlmvoiceHandle*, const char* promptUtf8, bool noThink, int maxTokens);
 

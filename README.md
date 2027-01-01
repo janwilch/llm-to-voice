@@ -16,7 +16,7 @@ Built on [llama.cpp](https://github.com/ggml-org/llama.cpp) (Qwen3 LLM) and [qwe
 
 ## Getting started
 
-Prebuilt [releases](https://github.com/janwilch/llm-to-voice/releases) are currently broken ([#14](https://github.com/janwilch/llm-to-voice/issues/14)); build from source.
+Prebuilt [releases](https://github.com/janwilch/llm-to-voice/releases): `llmvoice.dll` is usable, the REPL and the Linux build are not ([#14](https://github.com/janwilch/llm-to-voice/issues/14)). For those, build from source.
 
 ### Requirements
 
