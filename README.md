@@ -65,7 +65,7 @@ Ctrl+C cancels a reply; at the prompt it exits.
 
 ## Usage
 
-The whole API is in [`cpp/src/llmvoice.h`](cpp/src/llmvoice.h), including the rules for threads, call order and errors. A minimal pipeline run, where `playAudio` and `sleepMs` stand for your own code:
+The whole API is in [`cpp/src/llmvoice.h`](cpp/src/llmvoice.h), including the rules for threads, call order and errors. The [integration guide](docs/integration.md) shows how to use it in an app: audio callbacks, interruptions, saved conversations, latency, other languages and troubleshooting. A minimal pipeline run, where `playAudio` and `sleepMs` stand for your own code:
 
 ```c
 LlmvoiceConfig config = {
@@ -107,12 +107,6 @@ llmvoiceDestroy(voice);
 ```
 
 To clone a voice instead, use `.ttsMode = 0`, the base talker and `llmvoiceCreateTtsBaseContext(voice, wavPath, transcriptPath)`. `/save-voice` in the REPL creates a suitable sample.
-
-If an audio callback polls the PCM, it must not run while another thread submits, cancels or destroys. The [REPL](cpp/src/main.cpp) shows a working setup in `playbackCallback` and `turn`.
-
-To continue a saved conversation, pass it to `llmvoiceCreateLlmContextWithHistory` as `{role, contentUtf8}` messages. `llmvoiceAddLlmMessage` appends one later, e.g. extra system information, without generating anything. Save the history with `llmvoiceGetLlmMessageCount` and `llmvoiceGetLlmMessage`.
-
-Both outputs must be polled, or generation stalls. In the pipeline, a segment's text is released once the start of its audio has been polled, so text stays in sync with playback. `llmvoiceSubmitLlm` and `llmvoiceSubmitTts` run a single stage, and `llmvoiceSetSegmenterConfig` tunes how text is split before it is spoken.
 
 ## How it works
 
