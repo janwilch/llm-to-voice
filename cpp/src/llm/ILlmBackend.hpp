@@ -10,7 +10,7 @@ class ILlmBackend {
 public:
     virtual ~ILlmBackend() = default;
 
-    /// @brief Runs a synthesis without returning anything.
+    /// @brief Runs a synthesis without returning anything. An existing context stays ready for the next prompt.
     virtual void warmup() = 0;
 
     /// @brief Clears existing context & memory. Creates a new chat template from the system prompt.

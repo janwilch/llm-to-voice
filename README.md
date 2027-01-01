@@ -16,42 +16,63 @@ Built on [llama.cpp](https://github.com/ggml-org/llama.cpp) (Qwen3 LLM) and [qwe
 
 ## Getting started
 
+Prebuilt [releases](https://github.com/janwilch/llm-to-voice/releases): `llmvoice.dll` is usable, the REPL and the Linux build are not ([#14](https://github.com/janwilch/llm-to-voice/issues/14)). For those, build from source.
+
 ### Requirements
 
-- CMake ≥ 3.20, Ninja, and a C++23 compiler (the presets use Clang) with a standard library that has `<print>`, e.g. libstdc++ ≥ 14
-- Git (dependencies are fetched and patched at configure time)
-- About 5 GB of disk space for the models
+- CMake ≥ 3.20, Ninja, Git
+- C++23 compiler (the presets use Clang) with a standard library that has `<print>`, e.g. libstdc++ ≥ 14
+- Disk space: 4 GB for the models, 1 GB for the build
 
-On Ubuntu 24.04 (for Windows, see [below](#running-on-windows)):
+Ubuntu 24.04:
 
 ```sh
-sudo apt-get install git cmake ninja-build clang g++-14            # g++-14 provides libstdc++ 14, also for Clang
+sudo apt-get install git curl cmake ninja-build clang g++-14      # g++-14 provides libstdc++ 14, also for Clang
 sudo apt-get install libvulkan-dev glslc spirv-headers            # release-vulkan only
+```
+
+Windows ([MSYS2](https://www.msys2.org/) CLANG64 shell, also for the steps below):
+
+```sh
+pacman -S git mingw-w64-clang-x86_64-{clang,cmake,ninja}
+pacman -S mingw-w64-clang-x86_64-{vulkan-headers,vulkan-loader,shaderc,spirv-headers}   # release-vulkan only
 ```
 
 ### Models
 
-The models go into `models/` at the repo root:
+From the repo root:
 
-| File | Source | Folder |
-|---|---|---|
-| `Qwen3-4B-Q4_K_M.gguf` | [Qwen/Qwen3-4B-GGUF](https://huggingface.co/Qwen/Qwen3-4B-GGUF) | `models/Qwen3-4B-GGUF/` |
-| `qwen-talker-1.7b-base-Q4_K_M.gguf` (cloning), `qwen-talker-1.7b-voicedesign-Q4_K_M.gguf` (voice design), `qwen-tokenizer-12hz-Q4_K_M.gguf` | [Serveurperso/Qwen3-TTS-GGUF](https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF) | `models/Qwen3-TTS-GGUF/` |
+```sh
+curl -fL --create-dirs -o models/Qwen3-4B-GGUF/Qwen3-4B-Q4_K_M.gguf https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf
+curl -fL --create-dirs -o models/Qwen3-TTS-GGUF/qwen-tokenizer-12hz-Q4_K_M.gguf https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF/resolve/main/qwen-tokenizer-12hz-Q4_K_M.gguf
+curl -fL --create-dirs -o models/Qwen3-TTS-GGUF/qwen-talker-1.7b-voicedesign-Q4_K_M.gguf https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF/resolve/main/qwen-talker-1.7b-voicedesign-Q4_K_M.gguf
+```
+
+Voice cloning only (1.2 GB):
+
+```sh
+curl -fL --create-dirs -o models/Qwen3-TTS-GGUF/qwen-talker-1.7b-base-Q4_K_M.gguf https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF/resolve/main/qwen-talker-1.7b-base-Q4_K_M.gguf
+```
 
 ### Build
 
 ```sh
 cd cpp
-cmake --preset release          # or: debug, release-vulkan
+cmake --preset release          # or: debug, release-vulkan (GPU)
 cmake --build --preset release
 ctest --test-dir build/release  # optional
+cd ..
 ```
 
-The library and the CLI end up in `cpp/build/<preset>/bin/`.
+Output: `cpp/build/<preset>/bin/`. The Windows binaries do not depend on MSYS2 DLLs; `release-vulkan` requires `vulkan-1.dll` from the GPU driver.
 
-### Try it
+### Run
 
-Run the chat REPL from the repo root: `cpp/build/release/bin/llmvoice_cpp`. It asks for a TTS mode and voice, then speaks every reply on the default audio device. Model logs go to `out/llmvoice.log`.
+```sh
+cpp/build/release/bin/llmvoice_cpp
+```
+
+Chat REPL. Prompts for TTS mode and voice, then speaks replies on the default audio device. Logs: `out/llmvoice.log`.
 
 | Command | Effect |
 |---|---|
@@ -65,102 +86,56 @@ Ctrl+C cancels a reply; at the prompt it exits.
 
 ## Usage
 
-The whole API is in [`cpp/src/llmvoice.h`](cpp/src/llmvoice.h). A minimal pipeline run:
+- API reference: [`cpp/src/llmvoice.h`](cpp/src/llmvoice.h)
+- Threading, cancellation, chat history, FFI, errors: [`docs/integration.md`](docs/integration.md)
+
+Minimal pipeline run (`playAudio` and `sleepMs` are placeholders):
 
 ```c
 LlmvoiceConfig config = {
     .llmModelPath = "models/Qwen3-4B-GGUF/Qwen3-4B-Q4_K_M.gguf",
     .llmContextSize = 8192,
-    .ttsTalkerPath = "models/Qwen3-TTS-GGUF/qwen-talker-1.7b-base-Q4_K_M.gguf",
+    .ttsTalkerPath = "models/Qwen3-TTS-GGUF/qwen-talker-1.7b-voicedesign-Q4_K_M.gguf",
     .ttsCodecPath = "models/Qwen3-TTS-GGUF/qwen-tokenizer-12hz-Q4_K_M.gguf",
-    .ttsMode = 0,   // 0 = Base (cloning), 1 = VoiceDesign; must match the talker model
+    .ttsMode = 1,   // 0 = Base (cloning), 1 = VoiceDesign; must match the talker model
 };
 
-LlmvoiceHandle* voice = llmvoiceCreate(&config);   // NULL on failure, see llmvoiceLastError()
+LlmvoiceHandle* voice = llmvoiceCreate(&config);
 
-llmvoiceCreateLlmContext(voice, "You are a friendly lighthouse keeper.");
-llmvoiceCreateTtsBaseContext(voice, "out/voice/sample.wav", "out/voice/transcript.txt");
-llmvoiceWarmup(voice);   // after the contexts: the warmup uses the voice
-
-llmvoiceSubmitPipeline(voice, "Hello! Who are you?", false, 1024);
+if (voice == NULL
+    || llmvoiceCreateLlmContext(voice, "You are a friendly lighthouse keeper.") != 0
+    || llmvoiceCreateTtsVoiceDesignContext(voice, 42, "An old man with a deep, calm voice.") != 0
+    || llmvoiceWarmup(voice) != 0   // needs the voice
+    || llmvoiceSubmitPipeline(voice, "Hello! Who are you?", true, 1024) != 0) {   // noThink, maxTokens
+    fprintf(stderr, "%s\n", llmvoiceLastError());
+    llmvoiceDestroy(voice);
+    return 1;
+}
 
 char text[256];
 float pcm[1024];
 while (!llmvoiceIsDone(voice)) {
-    size_t bytes = llmvoicePollText(voice, text, sizeof text);   // UTF-8, not NUL-terminated
     size_t frames = llmvoicePollPcm(voice, pcm, 1024);           // mono float, 24 kHz
-    // show the text, play the audio; both calls are non-blocking
+    size_t bytes = llmvoicePollText(voice, text, sizeof text);   // UTF-8, not NUL-terminated
+    playAudio(pcm, frames);
+    fwrite(text, 1, bytes, stdout);
+    if (frames == 0 && bytes == 0) {
+        sleepMs(5);   // polling is non-blocking
+    }
 }
-// llmvoiceLastError() is now "" on success, or the reason a stage failed
+if (llmvoiceLastError()[0] != '\0') {   // set by llmvoiceIsDone if a stage failed
+    fprintf(stderr, "%s\n", llmvoiceLastError());
+}
 
 llmvoiceDestroy(voice);
 ```
 
-With `.ttsMode = 1` and the voicedesign talker, use `llmvoiceCreateTtsVoiceDesignContext(voice, seed, instruct)` instead.
+Voice cloning: `.ttsMode = 0`, the base talker and `llmvoiceCreateTtsBaseContext(voice, wavPath, transcriptPath)`. `/save-voice` in the REPL creates a sample.
 
-To continue a saved conversation, pass it to `llmvoiceCreateLlmContextWithHistory` as `{role, contentUtf8}` messages. `llmvoiceAddLlmMessage` appends one later, e.g. extra system information, without generating anything. Save the history with `llmvoiceGetLlmMessageCount` and `llmvoiceGetLlmMessage`.
+## Contributing
 
-Both outputs must be polled: the TTS stalls if the text is not read. In the pipeline, a segment's text is released once the start of its audio has been polled, so text stays in sync with playback. `llmvoiceSubmitLlm` and `llmvoiceSubmitTts` run a single stage, and `llmvoiceSetSegmenterConfig` tunes how text is split before it is spoken.
-
-## How it works
-
-```
-// before: llmvoiceCreate (TTS mode is fixed here)
-
-llmvoiceCreateLlmContext(systemPrompt):    // fresh chat context
-  ILlmBackend.createFreshContext(systemPrompt)   // ...WithHistory: followed by earlier messages
-llmvoiceAddLlmMessage / llmvoiceGetLlmMessage:   // append to / read the history, no generation
-llmvoiceCreateTtsBaseContext(wav, transcript) / llmvoiceCreateTtsVoiceDesignContext(seed, instruct):
-  ITtsBackend.createBaseContext / createVoiceDesignContext  // speaker for following generations
-llmvoiceWarmup
-llmvoiceSetSegmenterConfig(minSentenceLength, minSegmentLength):  // from next submit on
-
-llmvoiceSubmitPipeline(prompt):  // also SubmitLlm (LLM [+ segmenter]) and SubmitTts (TTS only)
-  LLM THREAD:        ILlmBackend.synthesizeToQueue(prompt, llmTokenQueue)
-  SEGMENTER THREAD:  llmTokenQueue -> cleaned segments (w/o <think>) -> segmentsToTtsQueue
-  TTS THREAD:        for each segment:
-                       segmentsOutQueue.push(segment, pcmOut.totalWritten)
-                       ITtsBackend.synthesizeToBuffer(segment w/o {{tags}}, pcmOut)  // ring buffer
-
-llmvoiceCancel:    cancel backends, close queues, join threads
-llmvoicePollText:  RETURN bytes from segmentsOutQueue, once pcmOut.totalRead > the segment's start
-llmvoicePollPcm:   RETURN frames from pcmOut
-llmvoiceIsDone:    RETURN no thread running AND all outputs drained
-
-// after: llmvoiceDestroy
-```
-
-## Project layout
-
-```
-cpp/
-├── CMakeLists.txt      dependency setup (one shared ggml) and targets
-├── patches/            patches applied to the fetched ggml and llama.cpp
-├── src/
-│   ├── llmvoice.h/.cpp public C API and pipeline orchestration
-│   ├── llm/            LLM backend (llama.cpp)
-│   ├── tts/            TTS backend (qwentts.cpp)
-│   ├── segmenter/      text → speakable segments
-│   ├── threading/      blocking queue, lock-free PCM ring buffer
-│   ├── benchmark/      timing and memory output of the CLI
-│   ├── helpers/        file and enum helpers
-│   └── main.cpp        CLI
-└── tests/              Catch2 tests; the pipeline runs with fake backends, no models needed
-```
+Project layout, architecture and tests: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
 MIT, see [LICENSE](LICENSE). Third-party components and their licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); the models are licensed under Apache-2.0.
-
-## Running on Windows
-
-Build with the [MSYS2](https://www.msys2.org/) **CLANG64** toolchain. The presets call plain `clang`/`clang++`, so run CMake from the CLANG64 shell or put `C:\msys64\clang64\bin` first on `PATH`.
-
-```sh
-pacman -S mingw-w64-clang-x86_64-{clang,cmake,ninja}
-pacman -S mingw-w64-clang-x86_64-{vulkan-headers,vulkan-loader,shaderc,spirv-headers}   # release-vulkan only
-```
-
-- Build as described above; the output is `cpp\build\<preset>\bin\llmvoice_cpp.exe` and `llmvoice.dll`.
-- The binaries are self-contained: they need no MSYS2 DLLs at runtime, only `vulkan-1.dll` from the GPU driver (for `release-vulkan`).
-- The `[bench]` output reports GPU memory and utilisation only with an NVIDIA driver (`nvml.dll`). CPU time on Windows advances in ~15.6 ms steps, so it is only meaningful for longer stages.
