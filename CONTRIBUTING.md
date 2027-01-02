@@ -13,7 +13,7 @@ cpp/
 │   ├── llmvoice.cpp    sessions, worker threads and polling
 │   ├── LlmvoiceInternal.hpp  creates a handle with other backends, for tests
 │   ├── llm/            LLM backend (llama.cpp), chat template, chat history
-│   ├── tts/            TTS backend (VoxCPM2, llama.cpp's libmtmd)
+│   ├── tts/            TTS backend (llama.cpp's libmtmd)
 │   ├── segmenter/      text → speakable segments, {{tags}}
 │   ├── threading/      blocking queue, lock-free PCM ring buffer
 │   ├── logging/        one log for llmvoice and llama.cpp
@@ -66,7 +66,7 @@ ctest --test-dir build/release --output-on-failure
 - `pipeline_test`: the pipeline through the C API, with the backends from `tests/FakeBackends.hpp`. Add tests for threading, cancellation and failures here.
 - `chat_template_test`: prompts for the chat templates shipped with llama.cpp.
 - `[!shouldfail]` marks tests for known bugs. Remove it with the fix.
-- The real engines are only covered by the [benchmark](README.md#benchmark), which fails on errors, not on slow results. After changes to `LlamaCppBackend` or `VoxCpm2TtsBackend`, test manually in the REPL: multiple turns, `/think on|off`, Ctrl+C during a reply.
+- The real engines are only covered by the [benchmark](README.md#benchmark), which fails on errors, not on slow results. After changes to `LlamaCppBackend` or `MtmdTtsBackend`, test manually in the REPL: multiple turns, `/think on|off`, Ctrl+C during a reply.
 
 ThreadSanitizer, required after threading changes (Linux; Ubuntu 24.04: `libclang-rt-18-dev`):
 
@@ -81,6 +81,10 @@ CI:
 - Linux and Windows: `release` (with tests) and `release-vulkan` (build only)
 - Linux: `tsan`; start the zips on a plain Ubuntu
 - `master` or manual start: benchmark on a Linux CPU, see the job summary and the `benchmark` artifact
+
+## Adding a TTS model
+
+Models supported by llama.cpp need no code, unless they differ from the defaults of `ModelTraits` in [`MtmdTtsBackend.cpp`](cpp/src/tts/MtmdTtsBackend.cpp), e.g. by designing voices from a description. After testing, add the model to the table in [`docs/integration.md`](docs/integration.md#tts-models).
 
 ## C API changes
 

@@ -4,7 +4,7 @@
 #include <string_view>
 #include <utility>
 
-/// @brief Replaces (parentheses) in `text` with commas: VoxCPM2 takes them for instructions and does not speak them.
+/// @brief Replaces (parentheses) in `text` with commas, for models that take them for instructions and do not speak them.
 /// Includes the full-width ones of Chinese and Japanese. Attached ones are only removed: "dog(s)" -> "dogs".
 inline std::string replaceParentheses(std::string text) {
     static constexpr std::string_view whitespace = " \t\r\n";

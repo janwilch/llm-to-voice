@@ -25,6 +25,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "llmvoice.h"
@@ -34,7 +35,7 @@ namespace {
 
 constexpr std::string_view defaultModelsDir = "models";
 
-/// @brief Model files below the models folder, as UTF-8 paths.
+/// @brief Model files as UTF-8 paths. By default below the models folder.
 struct ModelPaths {
     std::string llm;
     std::string tts;
@@ -44,6 +45,11 @@ struct ModelPaths {
         : llm(toUtf8(dir / "Qwen3-4B-GGUF/Qwen3-4B-Q4_K_M.gguf")),
           tts(toUtf8(dir / "VoxCPM2-GGUF/VoxCPM2-Q8_0.gguf")),
           ttsMmproj(toUtf8(dir / "VoxCPM2-GGUF/mmproj-VoxCPM2-BF16.gguf")) {}
+
+    void setTts(const std::filesystem::path& model, const std::filesystem::path& mmproj) {
+        tts = toUtf8(model);
+        ttsMmproj = toUtf8(mmproj);
+    }
 
 private:
     /// @brief The C API expects UTF-8, but path::string() returns the ANSI code page on Windows.
@@ -154,10 +160,11 @@ std::string_view roleName(const int role) {
 
 // ---------------------- TTS mode ----------------------
 
-enum class TtsMode { Off, Base, VoiceDesign };
+enum class TtsMode { Off, Default, Base, VoiceDesign };
 
 std::optional<TtsMode> parseTtsMode(const std::string_view text) {
     if (text == "off") return TtsMode::Off;
+    if (text == "default") return TtsMode::Default;
     if (text == "base") return TtsMode::Base;
     if (text == "voice-design") return TtsMode::VoiceDesign;
     return std::nullopt;
@@ -166,6 +173,7 @@ std::optional<TtsMode> parseTtsMode(const std::string_view text) {
 std::string_view toString(const TtsMode mode) {
     switch (mode) {
         case TtsMode::Off: return "off";
+        case TtsMode::Default: return "default";
         case TtsMode::Base: return "base";
         case TtsMode::VoiceDesign: return "voice-design";
     }
@@ -291,7 +299,7 @@ public:
 };
 
 constexpr std::string_view helpText = R"(Type a message to chat. Commands:
-  /tts-mode <off|base|voice-design>  switch speech output; asks for the voice
+  /tts-mode <off|default|base|voice-design>  switch speech output; default: the current or built-in voice
   /add-system-message <message>      add a system message to the chat history
   /clear [system prompt]             clear the chat history, optionally with a new system prompt
   /history                           show the chat history
@@ -304,7 +312,7 @@ Ctrl+C cancels a reply; at the prompt it exits.)";
 
 class Repl {
 public:
-    explicit Repl(const std::filesystem::path& modelsDir) : models(modelsDir) {
+    explicit Repl(ModelPaths modelPaths) : models(std::move(modelPaths)) {
         // ~60 s, so recording rarely reallocates on the audio thread
         playback.recorded.reserve(LLMVOICE_PCM_SAMPLE_RATE * 60);
     }
@@ -325,21 +333,24 @@ public:
             std::println("model logs: {}", logFile.generic_string());
         }
 
-        std::optional<TtsMode> startMode;
-        while (!startMode) {
-            const auto input = readLine("TTS mode [off/base/voice-design] (voice-design): ");
+        // again after a failure, e.g. if the TTS model does not support the mode
+        while (!mode) {
+            const auto input = readLine("TTS mode [off/default/base/voice-design] (voice-design): ");
             if (!input) {
                 return 0;
             }
-            startMode = input->empty() ? TtsMode::VoiceDesign : parseTtsMode(*input);
+            const std::optional<TtsMode> startMode = input->empty() ? TtsMode::VoiceDesign : parseTtsMode(*input);
             if (!startMode) {
                 std::println("unknown mode: {}", *input);
+                continue;
             }
-        }
 
-        loadModels();
-        if (!setMode(*startMode)) {
-            return 0;
+            if (handle == nullptr) {
+                loadModels();
+            }
+            if (!setMode(*startMode)) {
+                return 0;
+            }
         }
 
         std::println("{}\n", helpText);
@@ -377,7 +388,7 @@ private:
     LlmvoiceHandle* handle = nullptr;
     bool warmedUp = false;
 
-    TtsMode mode = TtsMode::VoiceDesign;
+    std::optional<TtsMode> mode; // not set until the first one works
     std::string systemPrompt = "default";
     bool noThink = false;
     size_t minSentenceLength = 24;
@@ -438,16 +449,17 @@ private:
         playback.handle = handle;
     }
 
-    /// @brief Asks for the voice of `target` until a valid one is given.
-    /// @return false if the user quit (EOF / Ctrl+C).
-    bool configureVoice(const TtsMode target) {
+    enum class VoiceResult { Set, Failed, Quit };
+
+    /// @brief Asks for the voice of `target` and sets it.
+    VoiceResult configureVoice(const TtsMode target) {
         while (true) {
             if (target == TtsMode::VoiceDesign) {
                 const auto input = readLine(instruct.empty()
                     ? std::string("Voice instruct (e.g. \"An old man with a deep, calm voice.\"): ")
                     : std::format("Voice instruct [{}]: ", instruct));
                 if (!input) {
-                    return false;
+                    return VoiceResult::Quit;
                 }
                 const std::string chosen = input->empty() ? instruct : *input;
                 if (chosen.empty()) {
@@ -456,7 +468,7 @@ private:
 
                 const auto seedInput = readLine("Seed [random]: ");
                 if (!seedInput) {
-                    return false;
+                    return VoiceResult::Quit;
                 }
                 int64_t seed;
                 if (seedInput->empty()) {
@@ -472,23 +484,42 @@ private:
                 }
 
                 std::println("designing the voice...");
-                if (check(llmvoiceCreateTtsVoiceDesignContext(handle, seed, chosen.c_str()), "setting the voice")) {
-                    instruct = chosen;
-                    std::println("voice seed: {}", seed);
-                    return true;
+                if (!check(llmvoiceCreateTtsVoiceDesignContext(handle, seed, chosen.c_str()), "setting the voice")) {
+                    return VoiceResult::Failed;
                 }
+                instruct = chosen;
+                std::println("voice seed: {}", seed);
+                return VoiceResult::Set;
             }
             else {
                 const auto wavInput = readLine(std::format("Voice sample WAV [{}]: ", sampleWav.generic_string()));
                 if (!wavInput) {
-                    return false;
+                    return VoiceResult::Quit;
                 }
                 const std::filesystem::path wav = wavInput->empty() ? sampleWav : std::filesystem::path(unquote(*wavInput));
 
-                if (check(llmvoiceCreateTtsBaseContext(handle, wav.string().c_str(), nullptr), "setting the voice")) {
-                    sampleWav = wav;
-                    return true;
+                const std::filesystem::path defaultTranscript = wav.parent_path() / sampleTextName;
+                const bool hasDefault = std::filesystem::exists(defaultTranscript);
+                const auto transcriptInput = readLine(hasDefault
+                    ? std::format("Transcript [{}, - = none]: ", defaultTranscript.generic_string())
+                    : std::string("Transcript [none]: "));
+                if (!transcriptInput) {
+                    return VoiceResult::Quit;
                 }
+
+                std::string transcript;
+                if (transcriptInput->empty()) {
+                    transcript = hasDefault ? defaultTranscript.string() : "";
+                }
+                else if (*transcriptInput != "-") {
+                    transcript = unquote(*transcriptInput);
+                }
+
+                if (!check(llmvoiceCreateTtsBaseContext(handle, wav.string().c_str(), transcript.c_str()), "setting the voice")) {
+                    return VoiceResult::Failed;
+                }
+                sampleWav = wav;
+                return VoiceResult::Set;
             }
         }
     }
@@ -529,17 +560,22 @@ private:
             return true;
         }
 
-        if (!configureVoice(target)) {
-            return false;
+        if (target != TtsMode::Default) {
+            if (const VoiceResult result = configureVoice(target); result != VoiceResult::Set) {
+                return result != VoiceResult::Quit;
+            }
+        }
+        if (!warmedUp) {
+            std::println("warming up...");
+            warmedUp = check(llmvoiceWarmup(handle), "warmup"); // fails without a voice
+        }
+        if (target == TtsMode::Default && !warmedUp) {
+            return true;
         }
         mode = target;
         ensureDevice();
 
-        if (!warmedUp) {
-            std::println("warming up...");
-            warmedUp = check(llmvoiceWarmup(handle), "warmup");
-        }
-        std::println("tts mode: {}", toString(mode));
+        std::println("tts mode: {}", toString(target));
         return true;
     }
 
@@ -712,7 +748,7 @@ private:
         else if (name == "tts-mode") {
             const auto target = parseTtsMode(args);
             if (!target) {
-                std::println("usage: /tts-mode <off|base|voice-design>");
+                std::println("usage: /tts-mode <off|default|base|voice-design>");
                 return true;
             }
             return setMode(*target);
@@ -788,18 +824,45 @@ private:
 } // namespace
 
 int main(const int argc, const char* const* argv) {
-    const std::string_view argument = argc > 1 ? argv[1] : defaultModelsDir;
-    const bool help = argument == "-h" || argument == "--help";
-    if (help || argc > 2 || argument.empty() || argument.front() == '-') {
-        std::println(help ? stdout : stderr,
-            "usage: llmvoice_cpp [models folder]   (default: {}, in the working directory)", defaultModelsDir);
+    constexpr std::string_view usage =
+        "usage: llmvoice_cpp [models folder] [--tts <model.gguf> <mmproj.gguf>]\n"
+        "  models folder  default: {}, in the working directory\n"
+        "  --tts          another text-to-speech model supported by llama.cpp";
+
+    std::string_view modelsDir = defaultModelsDir;
+    std::optional<std::pair<std::string_view, std::string_view>> tts;
+    bool help = false;
+    bool valid = true;
+
+    const std::vector<std::string_view> arguments(argv + 1, argv + argc);
+    for (size_t i = 0; i < arguments.size(); i++) {
+        if (arguments[i] == "-h" || arguments[i] == "--help") {
+            help = true;
+        }
+        else if (arguments[i] == "--tts" && i + 2 < arguments.size()) {
+            tts = { arguments[i + 1], arguments[i + 2] };
+            i += 2;
+        }
+        else if (i == 0 && !arguments[i].empty() && arguments[i].front() != '-') {
+            modelsDir = arguments[i];
+        }
+        else {
+            valid = false;
+        }
+    }
+    if (help || !valid) {
+        std::println(help ? stdout : stderr, usage, defaultModelsDir);
         return help ? 0 : 2;
     }
 
     installInterruptHandler();
 
     try {
-        Repl repl { std::filesystem::path(argument) };
+        ModelPaths paths { std::filesystem::path(modelsDir) };
+        if (tts) {
+            paths.setTts(tts->first, tts->second);
+        }
+        Repl repl { std::move(paths) };
         return repl.run();
     }
     catch (const std::exception& ex) {

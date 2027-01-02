@@ -125,7 +125,7 @@ public:
     }
 
     void createVoiceDesignContext(int64_t, const std::string&) override {}
-    void createBaseContext(const std::string&) override {}
+    void createBaseContext(const std::string&, const std::string&) override {}
     void warmup() override {}
 
     void synthesizeToBuffer(const std::string& text, SpscRingBuffer<float>& buffer) override {

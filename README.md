@@ -2,13 +2,14 @@
 
 A native C/C++ library that turns a prompt into a spoken answer, fully offline. It streams the LLM's reply as text and as voice (mono float PCM, 48 kHz) at the same time, so playback starts after the first (length-configurable) segment instead of after the whole answer.
 
-Built on [llama.cpp](https://github.com/ggml-org/llama.cpp), for both the LLM (Qwen3 by default) and the voice ([VoxCPM2](https://huggingface.co/openbmb/VoxCPM2)). Everything ships as one self-contained shared library with a small C API that any language or engine with a C FFI can load, e.g. to give interactive characters a reactive voice.
+Built on [llama.cpp](https://github.com/ggml-org/llama.cpp), for both the LLM ([Qwen3](https://huggingface.co/Qwen/Qwen3-4B-GGUF) by default) and the voice ([VoxCPM2](https://huggingface.co/openbmb/VoxCPM2) by default). Everything ships as one self-contained shared library with a small C API that any language or engine with a C FFI can load, e.g. to give interactive characters a reactive voice.
 
 ## Features
 
 - **Streaming pipeline:** LLM → segmenter → TTS on separate threads; poll text and audio independently, and optionally the reasoning.
 - **Voice design:** describe the speaker in plain language ("a mature woman with a warm voice…") and fix it with a seed.
-- **Voice cloning:** clone a speaker from a WAV sample; no transcript needed.
+- **Voice cloning:** clone a speaker from a WAV sample.
+- **Exchangeable models:** other GGUF models for the LLM and the voice only need other file paths.
 - **Speakable segments:** the segmenter drops emoji, splits on sentence ends (aware of abbreviations, initials, numbers and list markers) and merges short sentences for more natural TTS.
 - **Text-only tags:** `{{name}}` tags in the LLM output are returned as text but never spoken, e.g. to trigger animations.
 - **One library:** llama.cpp is linked statically into `llmvoice` (`llmvoice.so` / `.dll` / `.dylib`), which exports only the `llmvoice*` C functions.
@@ -60,7 +61,7 @@ curl -fL --create-dirs -o models/VoxCPM2-GGUF/VoxCPM2-Q8_0.gguf https://huggingf
 curl -fL --create-dirs -o models/VoxCPM2-GGUF/mmproj-VoxCPM2-BF16.gguf https://huggingface.co/ggml-org/VoxCPM2-GGUF/resolve/main/mmproj-VoxCPM2-BF16.gguf
 ```
 
-Other LLMs: `.llmModelPath` accepts any chat GGUF supported by llama.cpp, see [LLM](docs/integration.md#llm).
+Other LLMs: `.llmModelPath` accepts any chat GGUF supported by llama.cpp, see [LLM](docs/integration.md#llm). Other voices: `.ttsTalkerPath` and `.ttsCodecPath` accept text-to-speech models supported by llama.cpp, see [TTS models](docs/integration.md#tts-models).
 
 ### Build
 
@@ -77,14 +78,14 @@ Output: `cpp/build/<preset>/bin/`. The Windows binaries do not depend on MSYS2 D
 ### Run
 
 ```sh
-cpp/build/release/bin/llmvoice_cpp [models folder]   # default: models/ in the working directory
+cpp/build/release/bin/llmvoice_cpp [models folder] [--tts <model.gguf> <mmproj.gguf>]   # default: models/ in the working directory, VoxCPM2
 ```
 
 Chat REPL. Prompts for TTS mode and voice, then speaks replies on the default audio device. Logs: `out/llmvoice.log`.
 
 | Command | Effect |
 |---|---|
-| `/tts-mode <off\|base\|voice-design>` | `voice-design`: describe a voice; `base`: clone a WAV; `off`: text only |
+| `/tts-mode <off\|default\|base\|voice-design>` | `voice-design`: describe a voice; `base`: clone a WAV (some TTS models clone better with a transcript or need one); `default`: the current voice, or the built-in one of the TTS model; `off`: text only |
 | `/save-voice <dir> [text]` | save the next reply (or speak `text`) as `sample.wav` + `transcript.txt`, to clone with `base` |
 | `/add-system-message <msg>`, `/clear [system prompt]`, `/history` | manage the chat history |
 | `/think <on\|off>` | reasoning before answering (off: faster first audio, lower answer quality) |
@@ -95,10 +96,10 @@ Ctrl+C cancels a reply; at the prompt it exits.
 ## Benchmark
 
 ```sh
-scripts/bench.sh [llmvoice_cpp] [models folder]   # default: the release build and models/ in the repo
+scripts/bench.sh [llmvoice_cpp] [models folder] [--tts <model.gguf> <mmproj.gguf>]   # default: the release build and models/ in the repo
 ```
 
-Speaks a fixed text and answers a fixed prompt with the real models; no audio device needed. Writes the results, the generated text and audio, and the logs to `out/bench/`. Windows: run it in the MSYS2 shell.
+Speaks a fixed text and answers a fixed prompt with the real models; no audio device needed. Writes the results, the generated text and audio, and the logs to `out/bench/`. Windows: run it in the MSYS2 shell. For TTS models without voice design, set `VOICE=sample.wav` to clone a voice, or `VOICE=default` for the built-in one.
 
 The sampling of the LLM is not seeded, so replies and results vary between runs.
 
@@ -147,7 +148,7 @@ if (llmvoiceLastError()[0] != '\0') {   // set by llmvoiceIsDone if a stage fail
 llmvoiceDestroy(voice);
 ```
 
-Voice cloning: `llmvoiceCreateTtsBaseContext(voice, wavPath, NULL)` instead of `llmvoiceCreateTtsVoiceDesignContext`. `/save-voice` in the REPL creates a sample.
+Voice cloning: `llmvoiceCreateTtsBaseContext(voice, wavPath, transcriptPath)` instead of `llmvoiceCreateTtsVoiceDesignContext`. `/save-voice` in the REPL creates a sample.
 
 ## Contributing
 

@@ -62,7 +62,7 @@ FetchContent_MakeAvailable(llama_cpp)
 # dependency if it is installed on the build machine.
 set(LLAMA_BUILD_COMMON ON)
 set(LLAMA_OPENSSL OFF)
-# libmtmd runs the TTS. Its API is experimental: recheck VoxCpm2TtsBackend.cpp
+# libmtmd runs the TTS. Its API is experimental: recheck MtmdTtsBackend.cpp
 # when bumping GIT_TAG. MTMD_VIDEO would only add the decoding of videos with ffmpeg.
 set(LLAMA_BUILD_MTMD ON)
 set(MTMD_VIDEO OFF CACHE BOOL "" FORCE)
@@ -94,7 +94,7 @@ add_library(llmvoice-objects OBJECT
     src/logging/Log.cpp
     src/llm/ChatTemplate.cpp
     src/llm/LlamaCppBackend.cpp
-    src/tts/VoxCpm2TtsBackend.cpp
+    src/tts/MtmdTtsBackend.cpp
 )
 target_include_directories(llmvoice-objects PUBLIC src)
 target_link_libraries(llmvoice-objects PUBLIC llama llama-common mtmd Threads::Threads)
