@@ -29,7 +29,7 @@ scripts/bench.sh        benchmark with the real models
 `llmvoiceSubmitPipeline` starts one session with three worker threads:
 
 ```
-LLM THREAD:        ILlmBackend.synthesize(prompt) -> answer: llmTokenQueue, reasoning: unbounded buffer
+LLM THREAD:        ILlmBackend.synthesize(prompt) -> answer: llmTokenQueue, reasoning: buffer
 SEGMENTER THREAD:  llmTokenQueue -> cleaned segments -> segmentsToTtsQueue
 TTS THREAD:        for each segment:
                      segmentsOutPcmStart.push(pcmOut.totalWritten)

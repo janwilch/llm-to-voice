@@ -38,7 +38,6 @@ static_assert(LLMVOICE_ROLE_ASSISTANT == static_cast<int>(ChatRole::Assistant));
 struct PipelineSession {
     const Clock::time_point started = Clock::now();
 
-    // the answer only, see `reasoning`
     BlockingQueue<std::string> llmTokenQueue { DEFAULT_QUEUE_CAPA };
     BlockingQueue<std::string> segmentsToTtsQueue { DEFAULT_QUEUE_CAPA };
     BlockingQueue<std::string> segmentsOutQueue { DEFAULT_QUEUE_CAPA };
@@ -59,7 +58,7 @@ struct PipelineSession {
     };
     std::optional<PendingSegment> pendingSegment;
 
-    // not returned by llmvoicePollReasoning yet. Unbounded, since polling it is optional: it must not block the LLM
+    // unbounded, since polling it is optional
     std::mutex reasoningMutex;
     std::string reasoning;
 
@@ -230,7 +229,7 @@ static PipelineSession* beginSession(LlmvoiceHandle* handle) {
     return handle->session.get();
 }
 
-/// @brief Starts the LLM worker, which pushes the answer to the session's token queue and keeps the reasoning apart.
+/// @brief Starts the LLM worker, which pushes the answer to the session's token queue.
 static std::jthread startLlm(LlmvoiceHandle* handle, PipelineSession* session, const char* promptUtf8, const bool noThink, const int maxTokens) {
     return startWorker(session, "LLM generation", [handle, session, prompt = std::string(promptUtf8), noThink, maxTokens] {
         // the consumer blocks on pop(), so the queue has to close on every exit path
@@ -608,7 +607,6 @@ size_t llmvoicePollReasoning(LlmvoiceHandle* handle, char* dstUtf8, const size_t
     PipelineSession& session = *handle->session;
     std::lock_guard lock(session.reasoningMutex);
 
-    // an incomplete character at the end stays: it does not count for llmvoiceIsDone, so there is no need to drop it
     const size_t count = utf8PrefixLength(session.reasoning, maxBytes);
     std::memcpy(dstUtf8, session.reasoning.data(), count);
     session.reasoning.erase(0, count);

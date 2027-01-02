@@ -231,7 +231,7 @@ TEST_CASE("whitespace before the answer is removed, however it is split") {
         std::string out;
         if (reasons) {
             markers.feed(1, "<think>");
-            CHECK(markers.feed(5, "\nhmm\n").text == "\nhmm\n"); // the reasoning stays as it is
+            CHECK(markers.feed(5, "\nhmm\n").text == "\nhmm\n");
             markers.feed(2, "</think>");
         }
         for (const std::string& piece : pieces) {

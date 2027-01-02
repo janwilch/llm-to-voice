@@ -97,7 +97,7 @@ void interrupt() {
 - `llmvoiceSubmit*` fails until the previous session is fully polled or cancelled.
 - Pipeline: a segment's text is released when the first frame of its audio is polled. Without PCM polling, no text is returned.
 - Text chunks contain only complete UTF-8 characters, so each can be decoded on its own. Use a buffer of at least 4 bytes: a character that does not fit is not returned.
-- `llmvoicePollReasoning` returns the reasoning as it is generated, also in the pipeline. Polling it is optional; unread reasoning is discarded by the next submit or cancel.
+- Polling `llmvoicePollReasoning` is optional.
 - `llmvoiceIsDone` does not account for the audio device's own buffer.
 - `llmvoicePollPcm` returns fewer frames than requested until the first segment is ready, and whenever generation falls behind playback. Fill the rest with silence.
 
@@ -144,7 +144,7 @@ This reprocesses the entire history.
 
 `.llmModelPath` accepts any chat GGUF supported by the pinned llama.cpp. Prompts are formatted with the chat template in the GGUF.
 
-- Reasoning is separated from the answer, whatever markers the model uses: `llmvoicePollText`, the audio and the chat history only contain the answer, `llmvoicePollReasoning` returns the reasoning. Not fully supported: models that split a reply into channels, e.g. gpt-oss; channel names can end up in the reply.
+- Reasoning is only returned by `llmvoicePollReasoning`; it is not part of the text, audio or chat history. Not fully supported: models that split a reply into channels, e.g. gpt-oss; channel names can end up in the reply.
 - `noThink` requires support in the chat template. Otherwise, the model may reason regardless.
 - Some chat templates only support a system prompt at the start, e.g. Qwen3.5 and MiniMax. `llmvoiceAddLlmMessage` and `llmvoiceCreateLlmContextWithHistory` then fail for system messages and leave the history unchanged.
 - Some chat templates require that user and assistant messages alternate, starting with the user, e.g. Gemma 2 and Mistral. Any other history fails with `failed to format chat history`.
@@ -158,7 +158,6 @@ This reprocesses the entire history.
 | Append without generating | `llmvoiceAddLlmMessage` |
 | Switch character | save, restore the other history, `llmvoiceCreateTts*Context` |
 
-- Messages passed in are stored unchanged, including any `<think>` blocks. Many chat templates omit those of earlier turns from the prompt, e.g. Qwen3's.
 - Restoring processes the whole history; duration grows with its length.
 - If the history exceeds 80% of `.llmContextSize`, the oldest exchanges are removed permanently. The system prompt is kept.
 - Characters sharing a handle share `.ttsMode`.

@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-/// @brief Separates the model's reasoning from its answer. Removes the markers around the reasoning and any whitespace before the answer, e.g. the blank lines that usually follow the reasoning.
+/// @brief Separates the model's reasoning from its answer. Removes the markers and any whitespace before the answer.
 /// Compares tokens, as markers can consist of several, and those that are control tokens have no text.
 class ReasoningMarkers {
     std::vector<int32_t> _start;

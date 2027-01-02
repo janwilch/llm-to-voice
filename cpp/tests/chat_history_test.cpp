@@ -1,4 +1,4 @@
-// Pins how the chat history is kept: dropping old exchanges.
+// Pins how old exchanges are dropped from the chat history.
 
 #include "../src/llm/ChatHistory.hpp"
 
