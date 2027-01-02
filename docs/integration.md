@@ -23,7 +23,8 @@ For runtime loading (`dlopen`, `LoadLibrary`, P/Invoke), the library alone is su
 
 - All steps block; 2 and 5 take seconds. Run them on a background thread, one at a time.
 - Vulkan: the first launch on a machine takes considerably longer, as the driver compiles and caches the shaders.
-- `.ttsMode` is fixed per handle. Changing it requires a new handle, which reloads all models.
+- `llmvoiceCreateTtsVoiceDesignContext` generates a sample of the voice, so it blocks for a few seconds of speech generation.
+- One handle supports every kind of voice that its TTS model supports, see [TTS models](#tts-models).
 - Each handle loads its own copy of the models. Share one handle between characters, see [Chat history](#chat-history).
 - `llmvoiceDestroy` also blocks.
 
@@ -140,6 +141,22 @@ This reprocesses the entire history.
 - Can be split across polls. Parse the accumulated text.
 - No arguments or results. Tool calls: [#3](https://github.com/janwilch/llm-to-voice/issues/3).
 
+## TTS models
+
+`.ttsTalkerPath` and `.ttsCodecPath` select the model, which is detected from the files. The audio is always resampled to `LLMVOICE_PCM_SAMPLE_RATE`.
+
+| Model | Tested | `...VoiceDesignContext` | `...BaseContext` | Transcript |
+|---|---|---|---|---|
+| [VoxCPM2](https://huggingface.co/ggml-org/VoxCPM2-GGUF) (default) | yes | yes | yes | ignored |
+| [Qwen3-TTS Base](https://huggingface.co/ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF) | yes, English | no | yes | optional, clones better |
+| [Kokoro](https://huggingface.co/ggml-org/Kokoro-82M-GGUF) | yes, English | no | no, built-in voice | – |
+| Others [supported by llama.cpp](https://github.com/ggml-org/llama.cpp/blob/87ef6595c49b65301640336671e7324e366ea6ef/docs/multimodal/tts.md) | no | no | depends | depends |
+
+- Unsupported: models for songs and live translation.
+- A function that the model does not support fails, see `llmvoiceLastError`.
+- Models with built-in voices use their first one until another voice is set. Choosing one by name and setting the language are not supported yet: [#6](https://github.com/janwilch/llm-to-voice/issues/6).
+- To use a designed voice with a model that only clones: design it with VoxCPM2, save it with `/save-voice` in the REPL, and load the WAV and its transcript.
+
 ## LLM
 
 `.llmModelPath` accepts any chat GGUF supported by the pinned llama.cpp. Prompts are formatted with the chat template in the GGUF.
@@ -160,8 +177,7 @@ This reprocesses the entire history.
 
 - Restoring processes the whole history; duration grows with its length.
 - If the history exceeds 80% of `.llmContextSize`, the oldest exchanges are removed permanently. The system prompt is kept.
-- Characters sharing a handle share `.ttsMode`.
-- VoiceDesign: a consistent voice requires the same seed and description.
+- VoiceDesign: the same seed and description give the same voice. To avoid designing it again on every switch, save a spoken reply as a WAV once (`/save-voice` in the REPL) and use `llmvoiceCreateTtsBaseContext`.
 
 ## Latency
 
@@ -200,6 +216,7 @@ Time to first audio = LLM time for the first segment + TTS time for its first ch
 | `failed to parse the chat template of the model`, `failed to format chat history` | chat template not supported by llama.cpp, or it rejects this order of messages |
 | `the chat template of the model does not support system messages after the system prompt` | model only supports a system prompt at the start, see [LLM](#llm) |
 | `llmvoiceWarmup` fails | no voice set |
-| Voice changes between segments | negative seed (= random per segment) |
+| Setting the voice fails | not supported by the [TTS model](#tts-models), or the sample is unreadable |
+| Audio plays at half speed | the device runs at 24 kHz; use `LLMVOICE_PCM_SAMPLE_RATE` (48 kHz) |
 | Crash in submit, cancel or destroy | concurrent `llmvoicePollPcm` |
 | Stale `llmvoiceLastError` after cancel | `llmvoiceIsDone` does not update it after a cancel |

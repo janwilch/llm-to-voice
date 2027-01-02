@@ -25,7 +25,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define LLMVOICE_PCM_SAMPLE_RATE 24000
+#define LLMVOICE_PCM_SAMPLE_RATE 48000
 #define DEFAULT_QUEUE_CAPA 64
 
 // LLMVOICE_BUILDING is defined only while compiling the llmvoice library itself.
@@ -51,14 +51,15 @@ typedef struct {
     // In tokens. History is limited to 80%; `maxTokens` should not exceed the remaining 20%.
     int llmContextSize;
 
-    const char* ttsTalkerPath;
-    const char* ttsCodecPath;
+    // Any text-to-speech model supported by llama.cpp; see docs/integration.md for what each can do.
+    const char* ttsTalkerPath; // model GGUF
+    const char* ttsCodecPath;  // matching mmproj GGUF
 
-    // 0=Base, 1=VoiceDesign. Must match the talker model.
+    // Ignored: the model determines how a voice can be set. Kept for ABI compatibility.
     int ttsMode;
 } LlmvoiceConfig;
 
-/// @brief Write the log output of llmvoice, llama.cpp, ggml and qwentts.cpp to a file instead of stderr.
+/// @brief Write the log output of llmvoice, llama.cpp and ggml to a file instead of stderr.
 /// Process wide, not per handle. The file is truncated; NULL or "" restores stderr.
 /// Call while nothing is generating, ideally before `llmvoiceCreate` to capture the model loading.
 /// @return 0 on success, non-0 otherwise, see `llmvoiceLastError`.
@@ -120,16 +121,16 @@ LLMVOICE_API int llmvoiceGetLlmMessageCount(const LlmvoiceHandle*, size_t* count
 /// @return 0 on success, non-0 otherwise.
 LLMVOICE_API int llmvoiceGetLlmMessage(const LlmvoiceHandle*, size_t index, LlmvoiceMessage* out);
 
-/// @brief Set the voice from a description (VoiceDesign mode only).
+/// @brief Set the voice from a description. Fails if the TTS model does not support it. Blocking: generates a short sample, which every segment then clones.
 /// Call before submitting to TTS or pipeline. Requires no session in progress. Does not change the chat history.
-/// @param seed Negative = random per segment, i.e. the voice may change within a reply.
-/// @param instructUtf8 Voice description. Must not be empty.
+/// @param seed The same seed and description give the same voice. Negative = random voice; it still stays the same within and across replies.
+/// @param instructUtf8 Voice description. Must not be empty. Parentheses are removed.
 /// @return 0 on success, non-0 otherwise.
 LLMVOICE_API int llmvoiceCreateTtsVoiceDesignContext(const LlmvoiceHandle*, int64_t seed, const char* instructUtf8);
 
-/// @brief Set the voice from a sample (Base mode only).
+/// @brief Set the voice from a sample. Fails if the TTS model does not support it. Only the first 30 s are used; 5 to 10 s are enough, and longer samples delay every segment.
 /// Call before submitting to TTS or pipeline. Requires no session in progress. Does not change the chat history.
-/// @param transcriptPath Transcript of the sample (text file). NULL or "" = none (x-vector-only cloning, lower fidelity).
+/// @param transcriptPath Transcript of the sample (text file). NULL or "" = none. Some models clone better with one or require it, others ignore it.
 /// @return 0 on success, non-0 otherwise.
 LLMVOICE_API int llmvoiceCreateTtsBaseContext(const LlmvoiceHandle*, const char* wavPath, const char* transcriptPath);
 

@@ -8,7 +8,7 @@
 #include "threading/BlockingQueue.hpp"
 #include "threading/SpscRingBuffer.hpp"
 #include "tts/ITtsBackend.hpp"
-#include "tts/Qwen3TtsBackend.hpp"
+#include "tts/MtmdTtsBackend.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -296,22 +296,10 @@ LlmvoiceHandle* llmvoiceCreate(const LlmvoiceConfig* config) {
             throw std::invalid_argument("config must not be null");
         }
 
-        GenerationType mode;
-        switch (config->ttsMode) {
-            case 0:
-                mode = GenerationType::Base;
-                break;
-            case 1:
-                mode = GenerationType::VoiceDesign;
-                break;
-            default:
-                throw std::invalid_argument(std::format("unsupported TTS mode: {}", config->ttsMode));
-        }
-
         const auto start = Clock::now();
         // named, so the LLM is always loaded first: the evaluation order of function arguments is unspecified
         std::unique_ptr<ILlmBackend> llmBackend = createLlamaCppBackend(config->llmModelPath, config->llmContextSize);
-        std::unique_ptr<ITtsBackend> ttsBackend = createQwen3TtsBackend(config->ttsTalkerPath, config->ttsCodecPath, mode);
+        std::unique_ptr<ITtsBackend> ttsBackend = createMtmdTtsBackend(config->ttsTalkerPath, config->ttsCodecPath);
         handle = createHandleWithBackends(std::move(llmBackend), std::move(ttsBackend));
         // scripts/bench.sh parses the timings logged here, in llmvoiceWarmup, llmvoicePollText and LlamaCppBackend
         logLineToFile(std::format("[llmvoice] models loaded in {:.2f} s", secondsSince(start)));
@@ -405,7 +393,7 @@ int llmvoiceCreateTtsVoiceDesignContext(const LlmvoiceHandle* handle, const int6
     }) ? 0 : 1;
 }
 
-int llmvoiceCreateTtsBaseContext(const LlmvoiceHandle* handle, const char* wavPath, const char* transcriptPath){
+int llmvoiceCreateTtsBaseContext(const LlmvoiceHandle* handle, const char* wavPath, const char* transcriptPath) {
     return guarded([&] {
         if (wavPath == nullptr) {
             throw std::invalid_argument("wavPath must not be null");

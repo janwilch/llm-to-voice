@@ -1,7 +1,7 @@
 #include "Log.hpp"
 
 #include "llama.h"
-#include "qwen.h"
+#include "mtmd-helper.h"
 
 #include <cstdio>
 #include <filesystem>
@@ -44,17 +44,11 @@ void onGgmlLog(const ggml_log_level level, const char* text, void*) {
     }
 }
 
-// qwentts.cpp: messages come without a trailing newline
-void onQtLog(const qt_log_level level, const char* message, void*) {
-    if (level != QT_LOG_DEBUG) {
-        write(message, "\n", true);
-    }
-}
-
 void installCallbacks(const bool toFile) {
     // also sets ggml's callback
     llama_log_set(toFile ? onGgmlLog : nullptr, nullptr);
-    qt_log_set(toFile ? onQtLog : nullptr, nullptr);
+    // libmtmd has loggers of its own
+    mtmd_helper_log_set(toFile ? onGgmlLog : nullptr, nullptr);
 }
 
 std::FILE* openForWriting(const std::string_view pathUtf8) {
@@ -87,17 +81,6 @@ void setLogFile(const std::string_view pathUtf8) {
     }
 
     installCallbacks(next != nullptr);
-}
-
-void reinstallLogCallbacks() {
-    {
-        std::lock_guard lock(logMutex);
-        if (logFile == nullptr) {
-            return;
-        }
-    }
-
-    installCallbacks(true);
 }
 
 void logLine(const std::string_view message) {

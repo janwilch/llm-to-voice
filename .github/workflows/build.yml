@@ -36,7 +36,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang g++-14 ninja-build
           if [ "${{ matrix.preset }}" = release-vulkan ]; then
-            sudo apt-get install -y libvulkan-dev glslc spirv-headers
+            sudo apt-get install -y libvulkan-dev python3
           fi
 
       - name: Install toolchain (Windows, MSYS2 CLANG64)
@@ -52,8 +52,7 @@ jobs:
             mingw-w64-clang-x86_64-ninja
             mingw-w64-clang-x86_64-vulkan-headers
             mingw-w64-clang-x86_64-vulkan-loader
-            mingw-w64-clang-x86_64-shaderc
-            mingw-w64-clang-x86_64-spirv-headers
+            mingw-w64-clang-x86_64-python
 
       # GGML_NATIVE=OFF: target any x86-64 CPU with AVX2, not just those like the runner's.
       - name: Configure
@@ -78,6 +77,9 @@ jobs:
           fi
           mkdir package
           cp $files src/llmvoice.h ../LICENSE ../THIRD_PARTY_NOTICES.md package/
+          if [ "${{ matrix.preset }}" = release-vulkan ]; then
+            cp $build/_deps/llama_cpp-src/licenses/LICENSE-shaderc package/
+          fi
           cd package
           cmake -E tar cf "../llmvoice-${{ matrix.os-name }}-${{ matrix.preset }}.zip" --format=zip -- *
 
@@ -146,7 +148,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: models
-          key: models-qwen3-4b-q4_k_m-tts-1.7b-voicedesign-q4_k_m
+          key: models-qwen3-4b-q4_k_m-voxcpm2-q8_0
 
       - name: Download models
         if: steps.models.outputs.cache-hit != 'true'
@@ -155,8 +157,8 @@ jobs:
             curl -fsSL --retry 5 --retry-all-errors --create-dirs -o "models/$1/$3" "https://huggingface.co/$2/resolve/main/$3"
           }
           fetch Qwen3-4B-GGUF Qwen/Qwen3-4B-GGUF Qwen3-4B-Q4_K_M.gguf
-          fetch Qwen3-TTS-GGUF Serveurperso/Qwen3-TTS-GGUF qwen-tokenizer-12hz-Q4_K_M.gguf
-          fetch Qwen3-TTS-GGUF Serveurperso/Qwen3-TTS-GGUF qwen-talker-1.7b-voicedesign-Q4_K_M.gguf
+          fetch VoxCPM2-GGUF ggml-org/VoxCPM2-GGUF VoxCPM2-Q8_0.gguf
+          fetch VoxCPM2-GGUF ggml-org/VoxCPM2-GGUF mmproj-VoxCPM2-BF16.gguf
 
       - name: Benchmark
         run: |

@@ -75,7 +75,7 @@ ChatPrompt ChatTemplate::render(const std::vector<ChatMessage>& history, const b
         throw std::runtime_error(std::format("failed to format chat history: {}", e.what()));
     }
 
-    ChatPrompt prompt { .text = std::move(params.prompt) };
+    ChatPrompt prompt { .text = params.prompt.str() };
     if (!params.thinking_start_tag.empty() && !params.thinking_end_tags.empty()) {
         prompt.thinkStart = params.thinking_start_tag;
         prompt.thinkEnd = params.thinking_end_tags.front();
