@@ -1,5 +1,6 @@
 #include "VoxCpm2TtsBackend.hpp"
 
+#include "Parentheses.hpp"
 #include "../llmvoice.h"
 #include "../logging/Log.hpp"
 
@@ -200,12 +201,17 @@ public:
     void synthesizeToBuffer(const std::string& text, SpscRingBuffer<float>& buffer) override {
         requireVoice();
 
+        const std::string spoken = replaceParentheses(text);
+        if (spoken.empty()) {
+            return;
+        }
+
         const auto start = Clock::now();
         double firstAudio = 0;
         double waiting = 0; // for the playback, not part of the generation
         size_t total = 0;
 
-        generate(text, _voice.get(), _seed, true, [&](const std::span<const char> pcm) {
+        generate(spoken, _voice.get(), _seed, true, [&](const std::span<const char> pcm) {
             if (total == 0) {
                 firstAudio = secondsSince(start);
             }

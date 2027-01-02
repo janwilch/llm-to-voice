@@ -101,7 +101,7 @@ cat > results.md <<EOF
 |---|---|
 | Commit | $(git -C "$repo" rev-parse --short HEAD 2> /dev/null || echo unknown) |
 | CPU | ${cpu:-unknown}, $(nproc) threads |
-| TTS backend | $(logged 'Talker backend: ([^ (]+)') |
+| TTS backend | $(logged 'mtmd_backends: using (.+) backend') |
 | Model load | $load s |
 | Voice design | $voice s |
 | Warmup | $warmup s |

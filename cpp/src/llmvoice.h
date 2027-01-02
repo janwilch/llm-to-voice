@@ -127,7 +127,7 @@ LLMVOICE_API int llmvoiceGetLlmMessage(const LlmvoiceHandle*, size_t index, Llmv
 /// @return 0 on success, non-0 otherwise.
 LLMVOICE_API int llmvoiceCreateTtsVoiceDesignContext(const LlmvoiceHandle*, int64_t seed, const char* instructUtf8);
 
-/// @brief Set the voice from a sample. Only the first 30 s are used.
+/// @brief Set the voice from a sample. Only the first 30 s are used; 5 to 10 s are enough, and longer samples delay every segment.
 /// Call before submitting to TTS or pipeline. Requires no session in progress. Does not change the chat history.
 /// @param transcriptPath Ignored: VoxCPM2 does not need a transcript. Kept for ABI compatibility, may be NULL.
 /// @return 0 on success, non-0 otherwise.

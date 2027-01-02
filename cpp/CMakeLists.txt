@@ -167,6 +167,10 @@ add_executable(chat_history_test tests/chat_history_test.cpp)
 target_link_libraries(chat_history_test PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(chat_history_test)
 
+add_executable(parentheses_test tests/parentheses_test.cpp)
+target_link_libraries(parentheses_test PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(parentheses_test)
+
 # Renders the chat templates that llama.cpp ships for its own tests. No models.
 add_executable(chat_template_test tests/chat_template_test.cpp)
 target_link_libraries(chat_template_test PRIVATE llmvoice-objects Catch2::Catch2WithMain)
