@@ -76,6 +76,15 @@ TEST_CASE("Qwen3 prompts are the same as with the hardcoded formatting") {
     }
 }
 
+TEST_CASE("Qwen3 omits the reasoning in earlier replies passed in by the client") {
+    const ChatTemplate qwen3 = load("Qwen-Qwen3-0.6B");
+    const History plain { { System, "sys" }, { User, "u1" }, { Assistant, "a1" }, { User, "u2" } };
+    History withReasoning = plain;
+    withReasoning[2].content = "<think>\nhmm\n</think>\n\na1";
+
+    CHECK(qwen3.formatPrompt(withReasoning, false).text == qwen3.formatPrompt(plain, false).text);
+}
+
 TEST_CASE("the prefix ends where the next user message starts") {
     const ChatTemplate qwen3 = load("Qwen-Qwen3-0.6B");
 
@@ -163,30 +172,55 @@ TEST_CASE("an invalid template is an error") {
 // ---------------------- reasoning markers ----------------------
 
 /// @brief Feeds tokens 0-9 with their digit as text, except for 0, which has none.
+/// @return The output, with the reasoning in brackets.
 static std::string feedAll(ReasoningMarkers& markers, const std::vector<int32_t>& tokens) {
     std::string out;
+    bool reasoning = false;
+    const auto append = [&](const LlmPiece& piece) {
+        if (piece.text.empty()) {
+            return;
+        }
+        if (piece.reasoning != reasoning) {
+            out += piece.reasoning ? "[" : "]";
+            reasoning = piece.reasoning;
+        }
+        out += piece.text;
+    };
+
     for (const int32_t token : tokens) {
-        out += markers.feed(token, token == 0 ? "" : std::to_string(token));
+        append(markers.feed(token, token == 0 ? "" : std::to_string(token)));
     }
-    return out + markers.finish();
+    append(markers.finish());
+    return out;
 }
 
-TEST_CASE("reasoning markers are replaced") {
+TEST_CASE("reasoning is flagged and its markers are removed") {
     ReasoningMarkers markers({ 0, 1 }, { 2 }, false);
-    CHECK(feedAll(markers, { 5, 0, 1, 6, 0, 1, 2, 7, 2 }) == "5<think>61</think>72");
+    CHECK(feedAll(markers, { 5, 0, 1, 6, 0, 1, 2, 7, 2 }) == "5[61]72");
     CHECK_FALSE(markers.thinking());
 }
 
 TEST_CASE("an incomplete reasoning marker stays text") {
     ReasoningMarkers markers({ 3, 1 }, { 2 }, false);
-    CHECK(feedAll(markers, { 3, 5, 3, 3, 1, 6 }) == "353<think>6");
+    CHECK(feedAll(markers, { 3, 5, 3, 3, 1, 6 }) == "353[6");
     CHECK(markers.thinking());
 
     ReasoningMarkers atEnd({ 3, 1 }, { 2 }, false);
     CHECK(feedAll(atEnd, { 5, 3 }) == "53");
+
+    ReasoningMarkers endMarker({ 1 }, { 3, 2 }, false);
+    CHECK(feedAll(endMarker, { 1, 5, 3, 6, 3 }) == "[5363");
 }
 
 TEST_CASE("a reasoning block opened by the prompt only has an end") {
     ReasoningMarkers markers({ 1 }, { 2 }, true);
-    CHECK(feedAll(markers, { 5, 2, 6 }) == "5</think>6");
+    CHECK(feedAll(markers, { 5, 2, 6 }) == "[5]6");
+}
+
+TEST_CASE("the text of a marker in other tokens is not a marker") {
+    ReasoningMarkers markers({ 1 }, { 2 }, false);
+    const LlmPiece piece = markers.feed(5, "<think>");
+    CHECK(piece.text == "<think>");
+    CHECK_FALSE(piece.reasoning);
+    CHECK_FALSE(markers.thinking());
 }

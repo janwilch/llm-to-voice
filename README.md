@@ -6,10 +6,10 @@ Built on [llama.cpp](https://github.com/ggml-org/llama.cpp) (LLM, Qwen3 by defau
 
 ## Features
 
-- **Streaming pipeline:** LLM → segmenter → TTS on separate threads; poll text and audio independently.
+- **Streaming pipeline:** LLM → segmenter → TTS on separate threads; poll text and audio independently, and optionally the reasoning.
 - **Voice design:** describe the speaker in plain language ("a mature woman with a warm voice…") and fix it with a seed.
 - **Voice cloning:** clone a speaker from a WAV sample and its transcript.
-- **Speakable segments:** the segmenter drops `<think>` blocks and emoji, splits on sentence ends (aware of abbreviations, initials, numbers and list markers) and merges short sentences for more natural TTS.
+- **Speakable segments:** the segmenter drops emoji, splits on sentence ends (aware of abbreviations, initials, numbers and list markers) and merges short sentences for more natural TTS.
 - **Text-only tags:** `{{name}}` tags in the LLM output are returned as text but never spoken, e.g. to trigger animations.
 - **One library, one ggml:** llama.cpp and qwentts.cpp are linked statically into `llmvoice` (`llmvoice.so` / `.dll` / `.dylib`), which exports only the `llmvoice*` C functions.
 - **Cancellable:** `llmvoiceCancel` stops every stage, e.g. when the user interrupts.

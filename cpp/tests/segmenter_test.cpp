@@ -1,5 +1,5 @@
-// Pins the segmenter's behaviour: UTF-8 reassembly, <think> filtering, sentence
-// splitting, coalescing and {{tag}} handling.
+// Pins the segmenter's behaviour: UTF-8 reassembly, sentence splitting,
+// coalescing and {{tag}} handling.
 
 #include "../src/segmenter/Segmenter.hpp"
 #include "../src/threading/BlockingQueue.hpp"
@@ -199,48 +199,13 @@ TEST_CASE("sentence ends below the minimum length are ignored", "[segmenter][spl
                Catch::Matchers::Equals(Segments{"Yes. No. Maybe so, and here is a longer clause."}));
 }
 
-TEST_CASE("think filtering", "[segmenter][think]") {
-    auto [name, pieces, expected] = GENERATE(table<std::string_view, Segments, Segments>({
-        {"a think block is removed",
-         {"<think>reasoning</think>Hello there. "},
-         {"Hello there."}},
-
-        {"multiple think blocks are removed",
-         {"One. <think>first</think>Two. <think>second</think>Three. "},
-         {"One.", "Two.", "Three."}},
-
-        {"an unterminated think block is dropped, not spoken",
-         {"<think>", "I should ", "say hi"},
-         {}},
-
-        {"text before an unterminated block survives it",
-         {"Hello there. <think>reasoning"},
-         {"Hello there."}},
-
-        {"tags split across pieces are still matched",
-         {"<thi", "nk>reasoning</thi", "nk>Hello there. "},
-         {"Hello there."}},
-
-        {"a held partial tag is released on flush",
-         {"Hello there friend<thi"},
-         {"Hello there friend<thi."}},
-
-        {"a bare '<' is not mistaken for a tag",
-         {"5 < 10 and 3 > 1, so there. "},
-         {"5 < 10 and 3 > 1, so there."}},
-
-        {"text after the closing tag is processed in the same call",
-         {"<think>reasoning</think>Hello there. And more. "},
-         {"Hello there.", "And more."}},
-    }));
-
-    INFO(name);
-    CAPTURE(pieces);
-    CHECK(run(pieces, splitOnly) == expected);
+TEST_CASE("a literal <think> is ordinary text", "[segmenter]") {
+    CHECK_THAT(run({"The <think> tag marks reasoning. Then </think> ends it. "}, splitOnly),
+               Catch::Matchers::Equals(Segments{"The <think> tag marks reasoning.", "Then </think> ends it."}));
 }
 
-TEST_CASE("the result is independent of chunk size", "[segmenter][think]") {
-    const std::string text = "Before. <think>hidden</think> After the block. ";
+TEST_CASE("the result is independent of chunk size", "[segmenter]") {
+    const std::string text = "Before the dash — and after. 5 < 10, so there… The end. ";
     CHECK(runByBytes(text, splitOnly) == run({text}, splitOnly));
 }
 
@@ -456,17 +421,16 @@ TEST_CASE("a closed output queue stops the stage before it drains its input", "[
 TEST_CASE("no text is lost", "[segmenter][property]") {
     const std::string answer = "Hello there. Ask Dr. Smith about the 3.14 result, please. "
                                "It was 42. Then everyone left.";
-    const std::string stream = "<think>let me consider this</think>" + answer;
 
     SECTION("one piece") {
-        CHECK(collapse(run({stream})) == collapse(answer));
+        CHECK(collapse(run({answer})) == collapse(answer));
     }
 
     SECTION("one byte at a time") {
-        CHECK(collapse(runByBytes(stream)) == collapse(answer));
+        CHECK(collapse(runByBytes(answer)) == collapse(answer));
     }
 
     SECTION("no coalescing") {
-        CHECK(collapse(run({stream}, splitOnly)) == collapse(answer));
+        CHECK(collapse(run({answer}, splitOnly)) == collapse(answer));
     }
 }

@@ -1,10 +1,15 @@
 #pragma once
 
+#include <functional>
 #include <span>
 #include <string>
 #include <vector>
 #include "ChatHistory.hpp"
-#include "../threading/BlockingQueue.hpp"
+#include "LlmPiece.hpp"
+
+/// @brief Receives the generated pieces in order, on the thread of the synthesis. May block.
+/// @return `false` if the piece was not accepted anymore, e.g. because the session was cancelled.
+using LlmOutput = std::function<bool(LlmPiece)>;
 
 class ILlmBackend {
 public:
@@ -25,12 +30,12 @@ public:
     /// Call only while nothing is generating.
     [[nodiscard]] virtual std::span<const ChatMessage> messages() const = 0;
 
-    /// @brief Runs a streaming LLM call, writing response tokens to the queue.
+    /// @brief Runs a streaming LLM call, passing on each piece as it is generated.
     /// @param prompt The LLM prompt.
-    /// @param queue Receives generated LLM tokens, with reasoning between `<think>` and `</think>`. NOTE: Closed after synthesis!
+    /// @param output Receives the generated text, without the markers around the reasoning.
     /// @param noThink Suppresses the model's reasoning block, if its chat template supports that.
     /// @param maxTokens The maximum number of generated response tokens.
-    virtual void synthesizeToQueue(const std::string& prompt, BlockingQueue<std::string>& queue, bool noThink, int32_t maxTokens) = 0;
+    virtual void synthesize(const std::string& prompt, const LlmOutput& output, bool noThink, int32_t maxTokens) = 0;
     
     /// @brief Whether a running synthesis is currently generating its reasoning block. Callable from any thread.
     [[nodiscard]] virtual bool isThinking() const = 0;

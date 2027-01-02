@@ -1,4 +1,4 @@
-// Pins how the chat history is kept: reasoning removal and dropping old exchanges.
+// Pins how the chat history is kept: replies and dropping old exchanges.
 
 #include "../src/llm/ChatHistory.hpp"
 
@@ -18,39 +18,21 @@ static std::vector<std::string> contents(const std::vector<ChatMessage>& history
     return result;
 }
 
-TEST_CASE("the reasoning block is removed from a reply") {
-    CHECK(stripThinking("<think>\nhmm\n</think>\n\nHello.") == "Hello.");
-    CHECK(stripThinking("<think>\n\n</think>\n\nHello.") == "Hello.");
+TEST_CASE("blank lines between the reasoning and the answer are not kept") {
+    std::vector<ChatMessage> history;
+    appendReply(history, "\n\nHello.\n", true);
+    appendReply(history, "\n\n", true);
+    appendReply(history, "", true);
+
+    CHECK(contents(history) == std::vector<std::string> { "Hello.\n", "", "" });
 }
 
 TEST_CASE("a reply without reasoning stays as it is") {
-    CHECK(stripThinking("Hello.") == "Hello.");
-    CHECK(stripThinking("\nHello.") == "\nHello.");
-}
-
-TEST_CASE("an opening tag in the text starts a block, as in the segmenter") {
-    CHECK(stripThinking("The <think> tag marks reasoning.") == "The ");
-}
-
-TEST_CASE("an unfinished reasoning block leaves nothing") {
-    CHECK(stripThinking("<think>\nLet me consider") == "");
-}
-
-TEST_CASE("text around a reasoning block is kept") {
-    CHECK(stripThinking("Start <think>x</think> end.") == "Start  end.");
-    CHECK(stripThinking("Hi. <think>x") == "Hi. ");
-}
-
-TEST_CASE("a closing tag without an opening one is kept") {
-    CHECK(stripThinking("The </think> tag closes it.") == "The </think> tag closes it.");
-}
-
-TEST_CASE("only assistant messages are stripped when appended") {
     std::vector<ChatMessage> history;
-    appendMessage(history, { User, "<think>a</think>b" });
-    appendMessage(history, { Assistant, "<think>a</think>b" });
+    appendReply(history, "\nThe <think> tag marks reasoning.", false);
 
-    CHECK(contents(history) == std::vector<std::string> { "<think>a</think>b", "b" });
+    CHECK(contents(history) == std::vector<std::string> { "\nThe <think> tag marks reasoning." });
+    CHECK(history[0].role == Assistant);
 }
 
 TEST_CASE("the oldest exchange is dropped, keeping the system prompt") {

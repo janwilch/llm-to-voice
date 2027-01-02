@@ -11,7 +11,7 @@
 // Session: started by llmvoiceSubmit*, in progress until llmvoiceIsDone returns true or llmvoiceCancel. One per handle.
 //
 // Threads: calls on the same handle must not overlap, except:
-//   - llmvoicePollPcm may run concurrently with llmvoicePollText and llmvoiceIsDone.
+//   - llmvoicePollPcm may run concurrently with llmvoicePollText, llmvoicePollReasoning and llmvoiceIsDone.
 //   - llmvoiceIsThinking may be called from any thread.
 // llmvoiceSubmit*, llmvoiceCancel and llmvoiceDestroy free the previous session: a concurrent poll is a use-after-free.
 //
@@ -95,13 +95,13 @@ LLMVOICE_API int llmvoiceCreateLlmContext(const LlmvoiceHandle*, const char* sys
 
 /// @brief Like `llmvoiceCreateLlmContext`, continuing an earlier conversation.
 /// If the history exceeds 80% of `llmContextSize`, the oldest exchanges are removed permanently, here and on every submit.
-/// @param messages The messages following the system prompt, oldest first. May be NULL if messageCount is 0.
+/// @param messages The messages following the system prompt, oldest first. Stored unchanged. May be NULL if messageCount is 0.
 /// System messages fail if the chat template of the LLM does not support them here; the current context is then kept.
 /// @return 0 on success, non-0 otherwise.
 LLMVOICE_API int llmvoiceCreateLlmContextWithHistory(const LlmvoiceHandle*, const char* systemPromptUtf8,
                                                      const LlmvoiceMessage* messages, size_t messageCount);
 
-/// @brief Append a message to the chat history, e.g. additional system information.
+/// @brief Append a message to the chat history, e.g. additional system information. It is stored unchanged.
 /// Nothing is generated; the LLM sees the message with the next submitted prompt.
 /// Fails while a session is in progress, without an LLM context, or for a system message if the chat template of the LLM does not support any after the system prompt.
 /// @param role LlmvoiceRole
@@ -114,7 +114,7 @@ LLMVOICE_API int llmvoiceAddLlmMessage(const LlmvoiceHandle*, int role, const ch
 LLMVOICE_API int llmvoiceGetLlmMessageCount(const LlmvoiceHandle*, size_t* count);
 
 /// @brief Read one message of the chat history, e.g. to save the conversation. Index 0 follows the system prompt.
-/// Replies are stored without their reasoning block. Cancelled replies contain everything generated, including unpolled text.
+/// Generated replies are stored without their reasoning. Cancelled replies contain everything generated, including unpolled text.
 /// Fails while a session is in progress.
 /// @param out `out->contentUtf8` is valid until the history changes (context creation, added message or submit).
 /// @return 0 on success, non-0 otherwise.
@@ -142,14 +142,15 @@ LLMVOICE_API void llmvoiceSetSegmenterConfig(LlmvoiceHandle*, size_t minSentence
 /// Both `pollText` and `pollPcm` must be polled: TTS stalls while DEFAULT_QUEUE_CAPA segments of text or more than 30 s of audio are unread.
 /// Each segment's text is only returned by `pollText` once `pollPcm` has returned the start of its audio, so text appears as its audio starts.
 /// Tags of the form `{{name}}` (letters, digits, underscores) in the LLM output are returned by `pollText` but never spoken.
-/// @param noThink Skip the reasoning block: lower latency, lower answer quality. No effect if the chat template of the LLM does not support it.
+/// The reasoning is not part of the text, see `llmvoicePollReasoning`.
+/// @param noThink Skip the reasoning: lower latency, lower answer quality. No effect if the chat template of the LLM does not support it.
 /// @param maxTokens Limit for reasoning + answer. Must be > 0; there is no value for "unlimited".
 /// @return 0 on success, non-0 otherwise.
 LLMVOICE_API int llmvoiceSubmitPipeline(LlmvoiceHandle*, const char* promptUtf8, bool noThink, int maxTokens);
 
 /// @brief Submit a prompt to run only through the LLM and optionally the segmenter.
-/// Only `pollText` will yield output.
-/// @param segment true: cleaned segments (no reasoning, no emoji). false: raw tokens, including the reasoning as `<think>` block.
+/// Only `pollText` and `llmvoicePollReasoning` will yield output.
+/// @param segment true: cleaned segments (no emoji). false: raw tokens; after reasoning, the answer can start with blank lines.
 /// @param noThink See `llmvoiceSubmitPipeline`.
 /// @param maxTokens See `llmvoiceSubmitPipeline`.
 /// @return 0 on success, non-0 otherwise.
@@ -172,16 +173,23 @@ LLMVOICE_API void llmvoiceCancel(LlmvoiceHandle*);
 /// @return Number of bytes written, 0 if nothing is ready or the next character does not fit.
 LLMVOICE_API size_t llmvoicePollText(LlmvoiceHandle*, char* dstUtf8, size_t maxBytes);
 
+/// @brief Poll the reasoning of the LLM, without the markers around it. Non-blocking. Works in every mode with an LLM.
+/// Optional: unread reasoning neither blocks the LLM nor delays `llmvoiceIsDone`.
+/// Available as soon as it is generated, not synchronized to the audio. Can still be polled after `llmvoiceIsDone`; discarded by the next submit or cancel.
+/// Call from the thread that calls `pollText`. Same rules for UTF-8 and `maxBytes` as `pollText`.
+/// @return Number of bytes written, 0 if nothing is ready or the next character does not fit.
+LLMVOICE_API size_t llmvoicePollReasoning(LlmvoiceHandle*, char* dstUtf8, size_t maxBytes);
+
 /// @brief Poll generated output from the TTS stage. Non-blocking.
 /// Mono float32 PCM at LLMVOICE_PCM_SAMPLE_RATE, range -1.0..1.0 (0 = silence).
 /// @return Number of frames written, 0 if nothing is ready.
 LLMVOICE_API size_t llmvoicePollPcm(LlmvoiceHandle*, float* dst, size_t maxFrames);
 
-/// @brief Returns true while the LLM is generating its reasoning block, e.g. to show a progress indicator.
-/// The reasoning itself is never returned by `pollText` in segmented modes. Callable from any thread.
+/// @brief Returns true while the LLM is generating its reasoning, e.g. to show a progress indicator.
+/// The reasoning itself is returned by `llmvoicePollReasoning`. Callable from any thread.
 LLMVOICE_API bool llmvoiceIsThinking(const LlmvoiceHandle*);
 
-/// @brief Returns true if all generation completed and all output was polled, or if there is no session.
+/// @brief Returns true if all generation completed and all output except the reasoning was polled, or if there is no session.
 /// Once a session is done, `llmvoiceLastError` holds the reason if a stage failed, or "" if all succeeded.
 /// Output generated before a failure must still be polled. Call from the thread that calls `pollText`.
 LLMVOICE_API bool llmvoiceIsDone(LlmvoiceHandle*);

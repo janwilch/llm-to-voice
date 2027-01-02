@@ -1,11 +1,8 @@
 #pragma once
 
-#include "../segmenter/ThinkFilter.hpp"
-
 #include <algorithm>
 #include <cstddef>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -33,28 +30,14 @@ struct ChatMessage {
     return "user";
 }
 
-/// @brief Removes the reasoning blocks of an assistant reply, the same way the segmenter does: Qwen expects only the final answers in earlier turns.
-[[nodiscard]] inline std::string stripThinking(const std::string& content) {
-    std::string visible;
-    ThinkFilter filter;
-    filter.feed(content, visible);
-    filter.finish(visible);
-
-    if (visible.size() == content.size()) {
-        return visible; // nothing removed
+/// @brief Appends a generated reply as it is meant to be kept in the history.
+/// @param answer The reply without its reasoning: most models expect only the final answers in earlier turns.
+/// @param reasoned Whether the model reasoned. The answer then follows after blank lines, which are removed.
+inline void appendReply(std::vector<ChatMessage>& history, std::string answer, const bool reasoned) {
+    if (reasoned) {
+        answer.erase(0, std::min(answer.find_first_not_of('\n'), answer.size()));
     }
-
-    // a leading block is followed by blank lines before the answer
-    visible.erase(0, std::min(visible.find_first_not_of('\n'), visible.size()));
-    return visible;
-}
-
-/// @brief Appends a message as it is meant to be kept in the history.
-inline void appendMessage(std::vector<ChatMessage>& history, ChatMessage message) {
-    if (message.role == ChatRole::Assistant) {
-        message.content = stripThinking(message.content);
-    }
-    history.push_back(std::move(message));
+    history.push_back({ .role = ChatRole::Assistant, .content = std::move(answer) });
 }
 
 /// @brief Removes the oldest exchange, i.e. everything between the system prompt at [0] and the next exchange.
