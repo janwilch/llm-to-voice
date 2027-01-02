@@ -118,6 +118,13 @@ FetchContent_MakeAvailable(llama_cpp qwentts_cpp)
 # llama.cpp only adds its own "if (NOT TARGET ggml ...)" and is written to
 # accept one from a parent project. EXCLUDE_FROM_ALL: build only what our
 # targets actually link.
+#
+# llama-common renders the chat templates. It is an internal library of
+# llama.cpp without a stable API: recheck ChatTemplate.cpp when bumping
+# GIT_TAG. It also contains a downloader, and OpenSSL would become a runtime
+# dependency if it is installed on the build machine.
+set(LLAMA_BUILD_COMMON ON)
+set(LLAMA_OPENSSL OFF)
 add_subdirectory(${llama_cpp_SOURCE_DIR}/ggml ${CMAKE_BINARY_DIR}/ggml EXCLUDE_FROM_ALL)
 add_subdirectory(${llama_cpp_SOURCE_DIR} ${llama_cpp_BINARY_DIR} EXCLUDE_FROM_ALL)
 
@@ -174,11 +181,12 @@ target_link_libraries(llmvoice-audio PUBLIC vendor::miniaudio Threads::Threads $
 add_library(llmvoice-objects OBJECT
     src/llmvoice.cpp
     src/logging/Log.cpp
-    src/llm/Qwen3Backend.cpp
+    src/llm/ChatTemplate.cpp
+    src/llm/LlamaCppBackend.cpp
     src/tts/Qwen3TtsBackend.cpp
 )
 target_include_directories(llmvoice-objects PUBLIC src)
-target_link_libraries(llmvoice-objects PUBLIC llama qwen-core Threads::Threads)
+target_link_libraries(llmvoice-objects PUBLIC llama llama-common qwen-core Threads::Threads)
 # PUBLIC: whoever links the objects must not see dllimport on Windows.
 target_compile_definitions(llmvoice-objects PUBLIC LLMVOICE_BUILDING)
 
@@ -253,6 +261,12 @@ catch_discover_tests(segmenter_test PROPERTIES LABELS threads)
 add_executable(chat_history_test tests/chat_history_test.cpp)
 target_link_libraries(chat_history_test PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(chat_history_test)
+
+# Renders the chat templates that llama.cpp ships for its own tests. No models.
+add_executable(chat_template_test tests/chat_template_test.cpp)
+target_link_libraries(chat_template_test PRIVATE llmvoice-objects Catch2::Catch2WithMain)
+target_compile_definitions(chat_template_test PRIVATE CHAT_TEMPLATES_DIR="${llama_cpp_SOURCE_DIR}/models/templates")
+catch_discover_tests(chat_template_test)
 
 # The whole pipeline behind the C API, with fake backends: links the engines but
 # loads no model. The timeout turns a deadlock into a failure.

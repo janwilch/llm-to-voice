@@ -96,13 +96,14 @@ LLMVOICE_API int llmvoiceCreateLlmContext(const LlmvoiceHandle*, const char* sys
 /// @brief Like `llmvoiceCreateLlmContext`, continuing an earlier conversation.
 /// If the history exceeds 80% of `llmContextSize`, the oldest exchanges are removed permanently, here and on every submit.
 /// @param messages The messages following the system prompt, oldest first. May be NULL if messageCount is 0.
+/// System messages fail if the chat template of the LLM does not support them here; the current context is then kept.
 /// @return 0 on success, non-0 otherwise.
 LLMVOICE_API int llmvoiceCreateLlmContextWithHistory(const LlmvoiceHandle*, const char* systemPromptUtf8,
                                                      const LlmvoiceMessage* messages, size_t messageCount);
 
 /// @brief Append a message to the chat history, e.g. additional system information.
 /// Nothing is generated; the LLM sees the message with the next submitted prompt.
-/// Fails while a session is in progress or without an LLM context.
+/// Fails while a session is in progress, without an LLM context, or for a system message if the chat template of the LLM does not support any after the system prompt.
 /// @param role LlmvoiceRole
 /// @return 0 on success, non-0 otherwise.
 LLMVOICE_API int llmvoiceAddLlmMessage(const LlmvoiceHandle*, int role, const char* contentUtf8);
@@ -141,14 +142,14 @@ LLMVOICE_API void llmvoiceSetSegmenterConfig(LlmvoiceHandle*, size_t minSentence
 /// Both `pollText` and `pollPcm` must be polled: TTS stalls while DEFAULT_QUEUE_CAPA segments of text or more than 30 s of audio are unread.
 /// Each segment's text is only returned by `pollText` once `pollPcm` has returned the start of its audio, so text appears as its audio starts.
 /// Tags of the form `{{name}}` (letters, digits, underscores) in the LLM output are returned by `pollText` but never spoken.
-/// @param noThink Skip the reasoning block: lower latency, lower answer quality.
+/// @param noThink Skip the reasoning block: lower latency, lower answer quality. No effect if the chat template of the LLM does not support it.
 /// @param maxTokens Limit for reasoning + answer. Must be > 0; there is no value for "unlimited".
 /// @return 0 on success, non-0 otherwise.
 LLMVOICE_API int llmvoiceSubmitPipeline(LlmvoiceHandle*, const char* promptUtf8, bool noThink, int maxTokens);
 
 /// @brief Submit a prompt to run only through the LLM and optionally the segmenter.
 /// Only `pollText` will yield output.
-/// @param segment true: cleaned segments (no reasoning, no emoji). false: raw tokens, including the `<think>` block.
+/// @param segment true: cleaned segments (no reasoning, no emoji). false: raw tokens, including the reasoning as `<think>` block.
 /// @param noThink See `llmvoiceSubmitPipeline`.
 /// @param maxTokens See `llmvoiceSubmitPipeline`.
 /// @return 0 on success, non-0 otherwise.

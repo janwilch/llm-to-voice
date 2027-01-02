@@ -27,8 +27,8 @@ public:
 
     /// @brief Runs a streaming LLM call, writing response tokens to the queue.
     /// @param prompt The LLM prompt.
-    /// @param queue Receives generated LLM tokens. NOTE: Closed after synthesis!
-    /// @param noThink Suppresses the model's reasoning block.
+    /// @param queue Receives generated LLM tokens, with reasoning between `<think>` and `</think>`. NOTE: Closed after synthesis!
+    /// @param noThink Suppresses the model's reasoning block, if its chat template supports that.
     /// @param maxTokens The maximum number of generated response tokens.
     virtual void synthesizeToQueue(const std::string& prompt, BlockingQueue<std::string>& queue, bool noThink, int32_t maxTokens) = 0;
     

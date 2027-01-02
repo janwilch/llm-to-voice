@@ -4,7 +4,7 @@
 
 enum class LlmBackendType {
     None,
-    Qwen3,
+    LlamaCpp,
     Fake
 };
 
@@ -13,8 +13,8 @@ inline std::string to_string(const LlmBackendType backend) {
         case LlmBackendType::None:
             return "none";
 
-        case LlmBackendType::Qwen3:
-            return "qwen3";
+        case LlmBackendType::LlamaCpp:
+            return "llama.cpp";
 
         case LlmBackendType::Fake:
             return "fake";
