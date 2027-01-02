@@ -1,12 +1,7 @@
 #pragma once
 
-#include "../segmenter/ThinkFilter.hpp"
-
-#include <algorithm>
 #include <cstddef>
 #include <string>
-#include <string_view>
-#include <utility>
 #include <vector>
 
 enum class ChatRole {
@@ -31,30 +26,6 @@ struct ChatMessage {
             return "assistant";
     }
     return "user";
-}
-
-/// @brief Removes the reasoning blocks of an assistant reply, the same way the segmenter does: Qwen expects only the final answers in earlier turns.
-[[nodiscard]] inline std::string stripThinking(const std::string& content) {
-    std::string visible;
-    ThinkFilter filter;
-    filter.feed(content, visible);
-    filter.finish(visible);
-
-    if (visible.size() == content.size()) {
-        return visible; // nothing removed
-    }
-
-    // a leading block is followed by blank lines before the answer
-    visible.erase(0, std::min(visible.find_first_not_of('\n'), visible.size()));
-    return visible;
-}
-
-/// @brief Appends a message as it is meant to be kept in the history.
-inline void appendMessage(std::vector<ChatMessage>& history, ChatMessage message) {
-    if (message.role == ChatRole::Assistant) {
-        message.content = stripThinking(message.content);
-    }
-    history.push_back(std::move(message));
 }
 
 /// @brief Removes the oldest exchange, i.e. everything between the system prompt at [0] and the next exchange.

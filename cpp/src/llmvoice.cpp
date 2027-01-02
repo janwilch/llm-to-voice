@@ -58,6 +58,10 @@ struct PipelineSession {
     };
     std::optional<PendingSegment> pendingSegment;
 
+    // unbounded, since polling it is optional
+    std::mutex reasoningMutex;
+    std::string reasoning;
+
     SpscRingBuffer<float> pcmOut { LLMVOICE_PCM_SAMPLE_RATE * PCM_BUFFER_SECONDS };
 
     // the session is done once no worker is running anymore and all outputs are drained
@@ -223,6 +227,24 @@ static PipelineSession* beginSession(LlmvoiceHandle* handle) {
 
     handle->session = std::make_unique<PipelineSession>();
     return handle->session.get();
+}
+
+/// @brief Starts the LLM worker, which pushes the answer to the session's token queue.
+static std::jthread startLlm(LlmvoiceHandle* handle, PipelineSession* session, const char* promptUtf8, const bool noThink, const int maxTokens) {
+    return startWorker(session, "LLM generation", [handle, session, prompt = std::string(promptUtf8), noThink, maxTokens] {
+        // the consumer blocks on pop(), so the queue has to close on every exit path
+        QueueCloser closer { session->llmTokenQueue };
+
+        handle->llmBackend->synthesize(prompt, [session](LlmPiece piece) {
+            if (!piece.reasoning) {
+                return session->llmTokenQueue.push(std::move(piece.text));
+            }
+
+            std::lock_guard lock(session->reasoningMutex);
+            session->reasoning += piece.text;
+            return true;
+        }, noThink, maxTokens);
+    });
 }
 
 /// @brief Starts the segmenter worker, which turns the session's LLM tokens into segments pushed to `outQueue`.
@@ -411,9 +433,7 @@ int llmvoiceSubmitPipeline(LlmvoiceHandle* handle, const char *promptUtf8, const
         session->syncTextToPcm = true;
 
         try {
-            session->llmThread = startWorker(session, "LLM generation", [handle, session, prompt = std::string(promptUtf8), noThink, maxTokens] {
-                handle->llmBackend->synthesizeToQueue(prompt, session->llmTokenQueue, noThink, maxTokens);
-            });
+            session->llmThread = startLlm(handle, session, promptUtf8, noThink, maxTokens);
 
             session->segmentThread = startSegmenter(handle, session, session->segmentsToTtsQueue);
 
@@ -472,9 +492,7 @@ int llmvoiceSubmitLlm(LlmvoiceHandle* handle, const char *promptUtf8, const bool
                 session->segmentThread = startSegmenter(handle, session, session->segmentsOutQueue);
             }
 
-            session->llmThread = startWorker(session, "LLM generation", [handle, session, prompt = std::string(promptUtf8), noThink, maxTokens] {
-                handle->llmBackend->synthesizeToQueue(prompt, session->llmTokenQueue, noThink, maxTokens);
-            });
+            session->llmThread = startLlm(handle, session, promptUtf8, noThink, maxTokens);
         }
         catch (...) {
             // a thread failed to start: don't leave the others running in a half-built session
@@ -575,6 +593,23 @@ size_t llmvoicePollText(LlmvoiceHandle* handle, char *dstUtf8, const size_t maxB
         text.clear();
     }
 
+    return count;
+}
+
+ // ReSharper disable once CppUseInternalLinkage
+ // ReSharper disable once CppParameterMayBeConstPtrOrRef
+size_t llmvoicePollReasoning(LlmvoiceHandle* handle, char* dstUtf8, const size_t maxBytes) {
+    if (!handle->session) {
+        setError("No active session to poll");
+        return 0;
+    }
+
+    PipelineSession& session = *handle->session;
+    std::lock_guard lock(session.reasoningMutex);
+
+    const size_t count = utf8PrefixLength(session.reasoning, maxBytes);
+    std::memcpy(dstUtf8, session.reasoning.data(), count);
+    session.reasoning.erase(0, count);
     return count;
 }
 

@@ -29,7 +29,6 @@
 
 #include "llmvoice.h"
 #include "helpers/FileTools.hpp"
-#include "segmenter/ThinkFilter.hpp"
 
 namespace {
 
@@ -634,15 +633,9 @@ private:
         bool cancelled = false;
         bool atLineStart = true;
 
-        // off mode reads the raw LLM stream, so reasoning is removed here, as the segmenter does for speech
-        ThinkFilter thinkFilter;
         ThinkingIndicator indicator;
 
-        const auto show = [&](std::string_view piece) {
-            if (text.empty()) {
-                // the answer follows the reasoning block after blank lines
-                piece.remove_prefix(std::min(piece.find_first_not_of(" \r\n"), piece.size()));
-            }
+        const auto show = [&](const std::string_view piece) {
             if (piece.empty()) {
                 return;
             }
@@ -672,21 +665,7 @@ private:
                 continue;
             }
 
-            const std::string_view piece(buffer.data(), written);
-            if (speaking) {
-                show(piece);
-            }
-            else {
-                std::string visible;
-                thinkFilter.feed(piece, visible);
-                show(visible);
-            }
-        }
-
-        if (!speaking && !cancelled) {
-            std::string rest;
-            thinkFilter.finish(rest);
-            show(rest);
+            show({ buffer.data(), written });
         }
         indicator.clear();
 

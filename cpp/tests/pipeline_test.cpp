@@ -59,6 +59,12 @@ struct Fixture {
         return text;
     }
 
+    [[nodiscard]] std::string pollReasoning(const size_t maxBytes = 4096) const {
+        std::string text(maxBytes, '\0');
+        text.resize(llmvoicePollReasoning(handle, text.data(), maxBytes));
+        return text;
+    }
+
     /// @return Number of frames read.
     [[nodiscard]] size_t pollPcm(const size_t maxFrames = 4096) const {
         std::vector<float> pcm(maxFrames);
@@ -88,6 +94,7 @@ struct Fixture {
         llmvoiceCancel(handle);
         CHECK(llmvoiceIsDone(handle));
         CHECK(pollText().empty());
+        CHECK(pollReasoning().empty());
         CHECK(pollPcm() == 0);
 
         checkUsable();
@@ -401,4 +408,83 @@ TEST_CASE("malformed bytes do not hold back the text after them") {
     REQUIRE(f.submitLlm(false));
 
     CHECK(f.drain().text == "a\xE2" "b\x80\xFF" "c");
+}
+
+// ---------------------- reasoning ----------------------
+
+TEST_CASE("reasoning is returned separately in every mode with an LLM") {
+    const Fixture f;
+    f.llm->script = { .pieces = { "One. ", "Two." }, .reasoning = { "Let me ", "think." } };
+
+    SECTION("pipeline") {
+        REQUIRE(f.submitPipeline());
+        CHECK(f.drain().text == "One. Two.");
+        CHECK(f.tts->spoken() == Texts { "One.", "Two." });
+    }
+
+    SECTION("segmented text") {
+        REQUIRE(f.submitLlm(true));
+        CHECK(f.drain().text == "One. Two.");
+    }
+
+    SECTION("raw text") {
+        REQUIRE(f.submitLlm(false));
+        CHECK(f.drain().text == "One. Two.");
+    }
+
+    // still there after the session is done
+    CHECK(f.pollReasoning() == "Let me think.");
+    CHECK(f.pollReasoning().empty());
+    CHECK(llmvoiceIsDone(f.handle));
+}
+
+TEST_CASE("reasoning is available before any audio is polled") {
+    const Fixture f;
+    f.llm->script = { .pieces = { "One." }, .reasoning = { "Hmm." } };
+    REQUIRE(f.submitPipeline());
+
+    std::string reasoning;
+    CHECK(eventually([&] { return (reasoning += f.pollReasoning()) == "Hmm."; }));
+}
+
+TEST_CASE("unread reasoning neither blocks the LLM nor delays the end of the session") {
+    const Fixture f;
+    f.llm->script = { .pieces = { "One." }, .reasoning = Texts(10 * DEFAULT_QUEUE_CAPA, "Hmm. ") };
+    REQUIRE(f.submitPipeline());
+    CHECK(f.drain().text == "One.");
+
+    // discarded by the next submit
+    f.checkUsable();
+    CHECK(f.pollReasoning().empty());
+}
+
+TEST_CASE("cancelling discards the reasoning") {
+    const Fixture f;
+    f.llm->script = { .pieces = { "One." }, .reasoning = { "Hmm." }, .ending = Ending::WaitForCancel };
+    REQUIRE(f.submitLlm(false));
+    REQUIRE(eventually([&] { return f.llm->pushed == 1; }));
+
+    f.checkCancel();
+}
+
+TEST_CASE("polling reasoning returns whole characters") {
+    const Fixture f;
+    f.llm->script = { .pieces = { "One." }, .reasoning = { "abc\xC3", "\xA9", "\xE2\x80" } }; // "abcé" and an incomplete "—"
+    REQUIRE(f.submitLlm(false));
+    CHECK(f.drain().text == "One.");
+
+    CHECK(f.pollReasoning(4) == "abc");
+    CHECK(f.pollReasoning(1).empty());
+    CHECK(f.pollReasoning() == "\xC3\xA9");
+    CHECK(f.pollReasoning().empty());
+}
+
+TEST_CASE("a literal <think> in the answer is returned and spoken") {
+    const Fixture f;
+    f.llm->script = { .pieces = { "Use <think> here." } };
+    REQUIRE(f.submitPipeline());
+
+    CHECK(f.drain().text == "Use <think> here.");
+    CHECK(f.tts->spoken() == Texts { "Use <think> here." });
+    CHECK(f.pollReasoning().empty());
 }

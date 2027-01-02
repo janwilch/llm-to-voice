@@ -3,7 +3,6 @@
 #include "../helpers/Utf8.hpp"
 #include "../threading/BlockingQueue.hpp"
 #include "Tags.hpp"
-#include "ThinkFilter.hpp"
 
 #include <algorithm>
 #include <array>
@@ -19,14 +18,11 @@ struct SegmenterConfig {
     size_t minSegmentLength = 60;
 };
 
-/// @brief Turns a stream of raw LLM token pieces into speakable segments: reassembles UTF-8, drops emoji and `<think>` blocks, splits on sentence ends, and merges the result up to `coalesceMinChars`.
+/// @brief Turns a stream of raw LLM token pieces into speakable segments: reassembles UTF-8, drops emoji, splits on sentence ends, and merges the result up to `coalesceMinChars`.
 class Segmenter {
     /// @brief Raw bytes from llama, possibly ending mid-character.
     std::string _bytes;
-    /// @brief Complete UTF-8 characters, not yet think-filtered.
-    std::string _utf8;
-    ThinkFilter _thinkFilter;
-    /// @brief Think-filtered text, not yet split into sentences.
+    /// @brief Complete UTF-8 characters, not yet split into sentences.
     std::string _text;
     /// @brief Sentences held back until `coalesceMinChars` is met.
     std::string _pending;
@@ -36,8 +32,6 @@ class Segmenter {
 
     void reset() {
         _bytes.clear();
-        _utf8.clear();
-        _thinkFilter.reset();
         _text.clear();
         _pending.clear();
         _scanned = 0;
@@ -107,19 +101,13 @@ class Segmenter {
 
             reportBadBytes();
             if (!isEmoji(std::string_view(_bytes).substr(pos, expectedBytes))) {
-                _utf8.append(_bytes, pos, expectedBytes);
+                _text.append(_bytes, pos, expectedBytes);
             }
 
             pos += expectedBytes;
         }
 
         _bytes.erase(0, pos);
-    }
-
-    /// @brief Moves the new characters to `_text`, without think blocks.
-    void removeThinking() {
-        _thinkFilter.feed(_utf8, _text);
-        _utf8.clear();
     }
 
     /// @brief Checks (case-insensitively) whether `abbreviation` is the text ending at `_text[candidate]`
@@ -356,8 +344,6 @@ class Segmenter {
         _bytes.clear();
         reportBadBytes();
 
-        _thinkFilter.finish(_text);
-
         if (!emitSentences(segmentsOutQueue, config)) {
             return;
         }
@@ -397,7 +383,6 @@ public:
         while (std::optional<std::string> piece = tokensInQueue.pop()) {
             _bytes += piece.value();
             accumulateUtf8Pieces();
-            removeThinking();
 
             if (!emitSentences(segmentsOutQueue, config)) {
                 // the consumer closed the queue -> do nothing more

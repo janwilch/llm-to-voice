@@ -58,12 +58,14 @@ class FakeLlmBackend : public ILlmBackend {
 public:
     struct Script {
         std::vector<std::string> pieces;
+        /// @brief Generated before the pieces.
+        std::vector<std::string> reasoning = {};
         /// @brief Start over after the last piece, until cancelled.
         bool repeat = false;
         Ending ending = Ending::Finish;
     } script;
 
-    /// @brief Pieces accepted by the queue so far.
+    /// @brief Answer pieces accepted by the session so far.
     std::atomic<size_t> pushed = 0;
 
     void warmup() override {}
@@ -72,8 +74,10 @@ public:
     void addMessage(ChatMessage message) override { _history.push_back(std::move(message)); }
     [[nodiscard]] std::span<const ChatMessage> messages() const override { return _history; }
 
-    void synthesizeToQueue(const std::string&, BlockingQueue<std::string>& queue, bool, int32_t) override {
-        QueueCloser closer { queue };
+    void synthesize(const std::string&, const LlmOutput& output, bool, int32_t) override {
+        for (const std::string& piece : script.reasoning) {
+            output({ .text = piece, .reasoning = true });
+        }
 
         do {
             for (const std::string& piece : script.pieces) {
@@ -81,7 +85,7 @@ public:
                 if (_cancel) {
                     return;
                 }
-                if (queue.push(piece)) {
+                if (output({ .text = piece })) {
                     ++pushed;
                 }
             }

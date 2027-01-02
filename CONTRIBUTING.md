@@ -14,7 +14,7 @@ cpp/
 │   ├── LlmvoiceInternal.hpp  creates a handle with other backends, for tests
 │   ├── llm/            LLM backend (llama.cpp), chat template, chat history
 │   ├── tts/            TTS backend (qwentts.cpp)
-│   ├── segmenter/      text → speakable segments, <think> blocks, {{tags}}
+│   ├── segmenter/      text → speakable segments, {{tags}}
 │   ├── threading/      blocking queue, lock-free PCM ring buffer
 │   ├── logging/        one log for llmvoice and both engines
 │   ├── helpers/        file and enum helpers
@@ -29,16 +29,17 @@ scripts/bench.sh        benchmark with the real models
 `llmvoiceSubmitPipeline` starts one session with three worker threads:
 
 ```
-LLM THREAD:        ILlmBackend.synthesizeToQueue(prompt, llmTokenQueue)
-SEGMENTER THREAD:  llmTokenQueue -> cleaned segments (w/o <think>) -> segmentsToTtsQueue
+LLM THREAD:        ILlmBackend.synthesize(prompt) -> answer: llmTokenQueue, reasoning: buffer
+SEGMENTER THREAD:  llmTokenQueue -> cleaned segments -> segmentsToTtsQueue
 TTS THREAD:        for each segment:
                      segmentsOutPcmStart.push(pcmOut.totalWritten)
                      segmentsOutQueue.push(segment)
                      ITtsBackend.synthesizeToBuffer(segment w/o {{tags}}, pcmOut)  // ring buffer
 
 llmvoicePollText:  RETURN bytes from segmentsOutQueue, once pcmOut.totalRead > the segment's start
+llmvoicePollReasoning: RETURN bytes from the reasoning buffer
 llmvoicePollPcm:   RETURN frames from pcmOut
-llmvoiceIsDone:    RETURN no thread running AND all outputs drained
+llmvoiceIsDone:    RETURN no thread running AND all outputs drained, except the reasoning
 llmvoiceCancel:    cancel backends, close queues, join threads
 ```
 
