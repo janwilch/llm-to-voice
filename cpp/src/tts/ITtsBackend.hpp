@@ -8,15 +8,14 @@ class ITtsBackend {
 public:
     virtual ~ITtsBackend() = default;
 
-    /// @brief Sets the speaker persona for a Qwen3-TTS-VoiceDesign generation.
-    /// @param seed Seed for improved speaker consistency.
+    /// @brief Designs a voice from a description. Blocking, as it generates a sample of the voice. A failure keeps the current voice.
+    /// @param seed The same seed and description give the same voice. Negative = random.
     /// @param instruct Define the speaker voice.
     virtual void createVoiceDesignContext(int64_t seed, const std::string& instruct) = 0;
 
-    /// @brief Sets the speaker persona for a Qwen3-TTS-Base generation.
+    /// @brief Sets the voice from a sample. A failure keeps the current voice.
     /// @param wavPath Path to an example audio clip. The generation will clone this voice.
-    /// @param transcriptPath Path to a transcript of the example. Empty = no transcript (x-vector-only cloning, lower fidelity).
-    virtual void createBaseContext(const std::string &wavPath, const std::string &transcriptPath) = 0;
+    virtual void createBaseContext(const std::string& wavPath) = 0;
 
     /// @brief Runs a synthesis without returning anything.
     virtual void warmup() = 0;

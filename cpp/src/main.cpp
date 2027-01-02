@@ -37,15 +37,13 @@ constexpr std::string_view defaultModelsDir = "models";
 /// @brief Model files below the models folder, as UTF-8 paths.
 struct ModelPaths {
     std::string llm;
-    std::string talkerVoiceDesign;
-    std::string talkerBase;
-    std::string codec;
+    std::string tts;
+    std::string ttsMmproj;
 
     explicit ModelPaths(const std::filesystem::path& dir)
         : llm(toUtf8(dir / "Qwen3-4B-GGUF/Qwen3-4B-Q4_K_M.gguf")),
-          talkerVoiceDesign(toUtf8(dir / "Qwen3-TTS-GGUF/qwen-talker-1.7b-voicedesign-Q4_K_M.gguf")),
-          talkerBase(toUtf8(dir / "Qwen3-TTS-GGUF/qwen-talker-1.7b-base-Q4_K_M.gguf")),
-          codec(toUtf8(dir / "Qwen3-TTS-GGUF/qwen-tokenizer-12hz-Q4_K_M.gguf")) {}
+          tts(toUtf8(dir / "VoxCPM2-GGUF/VoxCPM2-Q8_0.gguf")),
+          ttsMmproj(toUtf8(dir / "VoxCPM2-GGUF/mmproj-VoxCPM2-BF16.gguf")) {}
 
 private:
     /// @brief The C API expects UTF-8, but path::string() returns the ANSI code page on Windows.
@@ -59,8 +57,6 @@ private:
 // (reasoning counts as reply: it can take thousands of tokens)
 constexpr int llmContextSize = 32768;
 constexpr int maxTokens = 6144;
-constexpr int talkerBase = 0;
-constexpr int talkerVoiceDesign = 1;
 
 const std::filesystem::path logFile = "out/llmvoice.log";
 const std::filesystem::path defaultVoiceDir = "out/voice";
@@ -341,7 +337,7 @@ public:
             }
         }
 
-        loadTalker(*startMode == TtsMode::Base ? talkerBase : talkerVoiceDesign);
+        loadModels();
         if (!setMode(*startMode)) {
             return 0;
         }
@@ -379,7 +375,6 @@ private:
     std::chrono::milliseconds deviceTail { 0 };
 
     LlmvoiceHandle* handle = nullptr;
-    int loadedTalker = -1;
     bool warmedUp = false;
 
     TtsMode mode = TtsMode::VoiceDesign;
@@ -416,36 +411,15 @@ private:
         handle = nullptr;
     }
 
-    /// @brief (Re)creates the handle if another talker model is needed; the chat history is carried over.
     /// @throws std::runtime_error if the models cannot be loaded.
-    void loadTalker(const int talker) {
-        if (handle != nullptr && loadedTalker == talker) {
-            return;
-        }
-
-        std::vector<int> roles;
-        std::vector<std::string> contents;
-        if (handle != nullptr) {
-            size_t count = 0;
-            if (check(llmvoiceGetLlmMessageCount(handle, &count), "reading the chat history")) {
-                for (size_t i = 0; i < count; i++) {
-                    LlmvoiceMessage message {};
-                    if (check(llmvoiceGetLlmMessage(handle, i, &message), "reading the chat history")) {
-                        roles.push_back(message.role);
-                        contents.emplace_back(message.contentUtf8);
-                    }
-                }
-            }
-        }
-        destroyHandle();
-
+    void loadModels() {
         std::println("loading models...");
         const LlmvoiceConfig config {
             .llmModelPath = models.llm.c_str(),
             .llmContextSize = llmContextSize,
-            .ttsTalkerPath = talker == talkerVoiceDesign ? models.talkerVoiceDesign.c_str() : models.talkerBase.c_str(),
-            .ttsCodecPath = models.codec.c_str(),
-            .ttsMode = talker
+            .ttsTalkerPath = models.tts.c_str(),
+            .ttsCodecPath = models.ttsMmproj.c_str(),
+            .ttsMode = 0 // ignored
         };
 
         LlmvoiceHandle* created = llmvoiceCreate(&config);
@@ -453,15 +427,9 @@ private:
             throw std::runtime_error(std::format("llmvoiceCreate failed: {}", llmvoiceLastError()));
         }
         handle = created;
-        loadedTalker = talker;
-        warmedUp = false;
 
-        std::vector<LlmvoiceMessage> messages;
-        for (size_t i = 0; i < contents.size(); i++) {
-            messages.push_back({ .role = roles[i], .contentUtf8 = contents[i].c_str() });
-        }
-        if (llmvoiceCreateLlmContextWithHistory(handle, systemPrompt.c_str(), messages.data(), messages.size()) != 0) {
-            throw std::runtime_error(std::format("llmvoiceCreateLlmContextWithHistory failed: {}", llmvoiceLastError()));
+        if (llmvoiceCreateLlmContext(handle, systemPrompt.c_str()) != 0) {
+            throw std::runtime_error(std::format("llmvoiceCreateLlmContext failed: {}", llmvoiceLastError()));
         }
 
         llmvoiceSetSegmenterConfig(handle, minSentenceLength, minSegmentLength);
@@ -503,6 +471,7 @@ private:
                     continue;
                 }
 
+                std::println("designing the voice...");
                 if (check(llmvoiceCreateTtsVoiceDesignContext(handle, seed, chosen.c_str()), "setting the voice")) {
                     instruct = chosen;
                     std::println("voice seed: {}", seed);
@@ -516,28 +485,8 @@ private:
                 }
                 const std::filesystem::path wav = wavInput->empty() ? sampleWav : std::filesystem::path(unquote(*wavInput));
 
-                const std::filesystem::path defaultTranscript = wav.parent_path() / sampleTextName;
-                const bool hasDefault = std::filesystem::exists(defaultTranscript);
-                const auto transcriptInput = readLine(hasDefault
-                    ? std::format("Transcript [{}, - = none]: ", defaultTranscript.generic_string())
-                    : std::string("Transcript [none]: "));
-                if (!transcriptInput) {
-                    return false;
-                }
-
-                std::string transcript;
-                if (transcriptInput->empty()) {
-                    transcript = hasDefault ? defaultTranscript.string() : "";
-                }
-                else if (*transcriptInput != "-") {
-                    transcript = unquote(*transcriptInput);
-                }
-
-                if (check(llmvoiceCreateTtsBaseContext(handle, wav.string().c_str(), transcript.c_str()), "setting the voice")) {
+                if (check(llmvoiceCreateTtsBaseContext(handle, wav.string().c_str(), nullptr), "setting the voice")) {
                     sampleWav = wav;
-                    if (transcript.empty()) {
-                        std::println("no transcript: cloning from the voice alone (lower fidelity)");
-                    }
                     return true;
                 }
             }
@@ -580,7 +529,6 @@ private:
             return true;
         }
 
-        loadTalker(target == TtsMode::Base ? talkerBase : talkerVoiceDesign);
         if (!configureVoice(target)) {
             return false;
         }

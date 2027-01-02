@@ -18,56 +18,15 @@ find_package(Threads REQUIRED)
 # --- Standard dependencies ----------------------------------------------------
 include(FetchContent)
 
-# --- One ggml for the whole process -------------------------------------------
-#
-# llama.cpp and qwentts.cpp each ship their own ggml. Keeping both fails on
-# every platform, just at a different stage each way: as CMake subprojects they
-# collide on the "ggml" target; linked statically into one binary they collide
-# on every ggml_* symbol; as shared libraries, Windows reuses whichever
-# ggml.dll loaded first (the loader matches DLLs by name) and Linux lets one
-# copy's exported symbols interpose the other's. Even kept fully private
-# inside two separate DLLs, it would still mean two GPU contexts, when sharing
-# one runtime between the LLM and the TTS is the point.
-# So there is exactly one ggml, and both link it.
-#
-# Which one: llama.cpp's, plus the CPU patch that qwentts.cpp's ggml fork
-# carries on top of upstream (patches/ggml/0001). The fork's second patch, a
-# conv_1d fix, is not needed: upstream has an equivalent. llama.cpp is where
-# ggml development happens, so its copy is the newest. patches/ggml/0003 is our
-# own clang build fix.
+# --- Vendored dependencies ----------------------------------------------------
 
 # Static, position-independent: everything folds into one library for Unity,
-# so there is no separate ggml.dll for another native plugin to clash with, and
-# PIC because those static archives will end up inside a shared library.
+# so there is no separate ggml for another native plugin to clash with. Windows
+# reuses whichever ggml.dll loaded first, and Linux lets one copy's exported
+# symbols interpose the other's. PIC because those static archives will end up
+# inside a shared library.
 set(BUILD_SHARED_LIBS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
-
-# ABI-CRITICAL. qwentts.cpp's tensor names exceed ggml's default of 64 and it
-# builds with 128. GGML_MAX_NAME sizes the name buffer inside struct
-# ggml_tensor, so every translation unit that includes ggml.h must agree on it
-# — a mismatch changes the struct layout, links cleanly, and corrupts memory.
-# Directory scope, set before any add_subdirectory, so ggml, libllama,
-# qwen-core and our own code all inherit the same value.
-add_compile_definitions(GGML_MAX_NAME=128)
-
-# What llama.cpp sets up before adding its own ggml. We add ggml first, so
-# llama.cpp never gets to — without these we would silently lose its CPU
-# matmul kernels (LLAMAFILE) and CUDA graph capture, which qwentts.cpp's decode
-# loop also relies on, and MSVC would reject ggml's large objects (/bigobj)
-# and mangle the non-ASCII literals in both projects (/utf-8).
-if(NOT DEFINED GGML_LLAMAFILE)
-    set(GGML_LLAMAFILE_DEFAULT ON)
-endif()
-if(NOT DEFINED GGML_CUDA_GRAPHS)
-    set(GGML_CUDA_GRAPHS_DEFAULT ON)
-endif()
-if(WIN32)
-    add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
-endif()
-if(MSVC)
-    add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:/utf-8>")
-    add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:/bigobj>")
-endif()
 
 # Make sure that only one self-contained binary builds
 # Include libstc++ and switch off OMP (ggml can fall back to its own thread pool)
@@ -76,16 +35,13 @@ if(MINGW)
     add_link_options(-static-libstdc++ -static-libgcc)
 endif()
 
-# --- Vendored dependencies ----------------------------------------------------
-#
-# Pinned to exact commits, not moving branches. Bump a GIT_TAG only
+# Pinned to an exact commit, not a moving branch. Bump GIT_TAG only
 # deliberately, and re-check that the patches still apply and that the notes
-# on each dependency below still hold.
+# below still hold.
 #
 # SOURCE_SUBDIR names a directory that does not exist, which makes
 # FetchContent_MakeAvailable download and pin the source without calling
-# add_subdirectory on it. The order of the add_subdirectory calls below is the
-# whole fix, so it is done by hand.
+# add_subdirectory on it: that is done below, with the right settings.
 FetchContent_Declare(
   llama_cpp
   GIT_REPOSITORY https://github.com/ggml-org/llama.cpp.git
@@ -98,73 +54,29 @@ FetchContent_Declare(
   SOURCE_SUBDIR  _populate_only
 )
 
-FetchContent_Declare(
-  qwentts_cpp
-  GIT_REPOSITORY https://github.com/ServeurpersoCom/qwentts.cpp.git
-  GIT_TAG        e793d739ad45af5779dac91e006aa20ca7520df6
-  # Its ggml submodule is the fork we replaced; do not fetch it at all.
-  GIT_SUBMODULES ""
-  SOURCE_SUBDIR  _populate_only
-)
+FetchContent_MakeAvailable(llama_cpp)
 
-FetchContent_MakeAvailable(llama_cpp qwentts_cpp)
-
-# ggml first, so that it exists as a target before llama.cpp looks for one.
-# llama.cpp only adds its own "if (NOT TARGET ggml ...)" and is written to
-# accept one from a parent project. EXCLUDE_FROM_ALL: build only what our
-# targets actually link.
-#
 # llama-common renders the chat templates. It is an internal library of
 # llama.cpp without a stable API: recheck ChatTemplate.cpp when bumping
 # GIT_TAG. It also contains a downloader, and OpenSSL would become a runtime
 # dependency if it is installed on the build machine.
 set(LLAMA_BUILD_COMMON ON)
 set(LLAMA_OPENSSL OFF)
+# libmtmd runs the TTS. Its API is experimental: recheck VoxCpm2TtsBackend.cpp
+# when bumping GIT_TAG. MTMD_VIDEO would only add the decoding of videos with ffmpeg.
+set(LLAMA_BUILD_MTMD ON)
+set(MTMD_VIDEO OFF CACHE BOOL "" FORCE)
 # Vendored code builds at the standard it was written and tested against: clang
-# rejects parts of llama.cpp as C++23.
+# rejects parts of llama.cpp as C++23. EXCLUDE_FROM_ALL: build only what our
+# targets actually link.
 set(CMAKE_CXX_STANDARD 17)
-add_subdirectory(${llama_cpp_SOURCE_DIR}/ggml ${CMAKE_BINARY_DIR}/ggml EXCLUDE_FROM_ALL)
 add_subdirectory(${llama_cpp_SOURCE_DIR} ${llama_cpp_BINARY_DIR} EXCLUDE_FROM_ALL)
 set(CMAKE_CXX_STANDARD 23)
-
-# qwentts.cpp's own CMakeLists.txt is not used. It adds its ggml
-# unconditionally, resolves paths through ${CMAKE_SOURCE_DIR} (which is this
-# directory once it is a subproject), redirects every target's output
-# directory globally, and always builds five tools plus an HTTP server. Its
-# library is three source files, so it is defined here instead. When bumping
-# its GIT_TAG, diff its qwen-core target and top-level compile definitions
-# against this block.
-set(QWENTTS_DIR ${qwentts_cpp_SOURCE_DIR})
-
-# version.h, generated with qwentts.cpp's own script so qt_version() reports
-# exactly what an upstream build of this commit would.
-execute_process(
-    COMMAND ${CMAKE_COMMAND}
-            -DSRC_DIR=${QWENTTS_DIR}
-            -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/qwentts/version.h
-            -P ${QWENTTS_DIR}/tools/version.cmake
-)
-
-add_library(qwen-core STATIC
-    ${QWENTTS_DIR}/src/qwen.cpp
-    ${QWENTTS_DIR}/src/pipeline-tts.cpp
-    ${QWENTTS_DIR}/src/pipeline-codec.cpp
-)
-# Vendored code builds at the standard it was written and tested against.
-set_target_properties(qwen-core PROPERTIES CXX_STANDARD 17)
-# PUBLIC: consumers of a static archive must not see dllimport on Windows.
-target_compile_definitions(qwen-core PUBLIC QWEN_STATIC)
-target_include_directories(qwen-core
-    PUBLIC  ${QWENTTS_DIR}/src
-    PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/qwentts
-)
-target_link_libraries(qwen-core PUBLIC ggml Threads::Threads)
 
 # --- Our targets --------------------------------------------------------------
 
 # Audio output for the CLI only; in typical library usage, the client app owns the audio device.
-# llama.cpp already vendors miniaudio.h (only compiled via the mtmd multimodal option)
-# We take that miniaudio.h and compile it here
+# We take the miniaudio.h vendored in llama.cpp and compile it here, with audio devices
 add_library(llmvoice-audio STATIC src/audio/miniaudio.c)
 target_compile_definitions(llmvoice-audio PUBLIC
     MA_NO_DECODING MA_NO_GENERATION
@@ -182,22 +94,22 @@ add_library(llmvoice-objects OBJECT
     src/logging/Log.cpp
     src/llm/ChatTemplate.cpp
     src/llm/LlamaCppBackend.cpp
-    src/tts/Qwen3TtsBackend.cpp
+    src/tts/VoxCpm2TtsBackend.cpp
 )
 target_include_directories(llmvoice-objects PUBLIC src)
-target_link_libraries(llmvoice-objects PUBLIC llama llama-common qwen-core Threads::Threads)
+target_link_libraries(llmvoice-objects PUBLIC llama llama-common mtmd Threads::Threads)
 # PUBLIC: whoever links the objects must not see dllimport on Windows.
 target_compile_definitions(llmvoice-objects PUBLIC LLMVOICE_BUILDING)
 
 # Native plugin: the C ABI in llmvoice.h plus both backends. llama,
-# qwen-core and ggml are static + PIC, all in this one shared
+# mtmd and ggml are static + PIC, all in this one shared
 # library (.so / .dll / .dylib).
 add_library(llmvoice SHARED)
 target_include_directories(llmvoice PUBLIC src)
 # PRIVATE: llama and ggml are implementation details; consumers see llmvoice.h only.
 target_link_libraries(llmvoice PRIVATE llmvoice-objects)
 # Export only what llmvoice.h marks LLMVOICE_API, so no ggml_* / llama_* symbol
-# leaks out to interpose on another plugin's copy (see the ggml note above).
+# leaks out to interpose on another plugin's copy (see BUILD_SHARED_LIBS above).
 # The presets cover our own sources; the static archives were compiled with
 # default visibility, so on ELF their symbols are stripped from the export
 # table at link time instead. Windows exports nothing unmarked anyway.
@@ -244,12 +156,6 @@ enable_testing()
 
 # The label "threads" marks the tests that the tsan preset runs.
 
-# Links libllama and qwen-core into one binary and checks they share one ggml
-# with one GGML_MAX_NAME. If this builds and passes, the collision is solved.
-add_executable(deps_smoke tests/deps_smoke.cpp)
-target_link_libraries(deps_smoke PRIVATE llama qwen-core Catch2::Catch2WithMain)
-catch_discover_tests(deps_smoke)
-
 # The segmenter is header-only and touches no model, so this links nothing but
 # a thread library and runs in milliseconds.
 add_executable(segmenter_test tests/segmenter_test.cpp)
@@ -274,4 +180,3 @@ target_link_libraries(pipeline_test PRIVATE llmvoice-objects Catch2::Catch2WithM
 catch_discover_tests(pipeline_test PROPERTIES TIMEOUT 60 LABELS threads)
 
 message(STATUS "llama.cpp   vendored at ${llama_cpp_SOURCE_DIR}")
-message(STATUS "qwentts.cpp vendored at ${qwentts_cpp_SOURCE_DIR}")

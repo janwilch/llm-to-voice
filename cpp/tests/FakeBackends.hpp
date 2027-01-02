@@ -125,7 +125,7 @@ public:
     }
 
     void createVoiceDesignContext(int64_t, const std::string&) override {}
-    void createBaseContext(const std::string&, const std::string&) override {}
+    void createBaseContext(const std::string&) override {}
     void warmup() override {}
 
     void synthesizeToBuffer(const std::string& text, SpscRingBuffer<float>& buffer) override {
@@ -141,8 +141,8 @@ public:
                 return;
             }
 
-            // 440 Hz at 24 kHz, offset by one frame so that no tone starts with silence
-            const float sample = 0.5f * std::sin(2 * std::numbers::pi_v<float> * 440 * static_cast<float>(frame + 1) / 24000);
+            // 440 Hz at 48 kHz, offset by one frame so that no tone starts with silence
+            const float sample = 0.5f * std::sin(2 * std::numbers::pi_v<float> * 440 * static_cast<float>(frame + 1) / 48000);
             if (buffer.write(&sample, 1) == 1) {
                 ++frame;
             }

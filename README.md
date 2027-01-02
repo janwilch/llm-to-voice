@@ -1,22 +1,22 @@
 # llm-to-voice
 
-A native C/C++ library that turns a prompt into a spoken answer, fully offline. It streams the LLM's reply as text and as voice (mono float PCM, 24 kHz) at the same time, so playback starts after the first (length-configurable) segment instead of after the whole answer.
+A native C/C++ library that turns a prompt into a spoken answer, fully offline. It streams the LLM's reply as text and as voice (mono float PCM, 48 kHz) at the same time, so playback starts after the first (length-configurable) segment instead of after the whole answer.
 
-Built on [llama.cpp](https://github.com/ggml-org/llama.cpp) (LLM, Qwen3 by default) and [qwentts.cpp](https://github.com/ServeurpersoCom/qwentts.cpp) (Qwen3-TTS VoiceDesign and Base), sharing a single ggml runtime and GPU context. Everything ships as one self-contained shared library with a small C API that any language or engine with a C FFI can load, e.g. to give interactive characters a reactive voice.
+Built on [llama.cpp](https://github.com/ggml-org/llama.cpp), for both the LLM (Qwen3 by default) and the voice ([VoxCPM2](https://huggingface.co/openbmb/VoxCPM2)). Everything ships as one self-contained shared library with a small C API that any language or engine with a C FFI can load, e.g. to give interactive characters a reactive voice.
 
 ## Features
 
 - **Streaming pipeline:** LLM → segmenter → TTS on separate threads; poll text and audio independently, and optionally the reasoning.
 - **Voice design:** describe the speaker in plain language ("a mature woman with a warm voice…") and fix it with a seed.
-- **Voice cloning:** clone a speaker from a WAV sample and its transcript.
+- **Voice cloning:** clone a speaker from a WAV sample; no transcript needed.
 - **Speakable segments:** the segmenter drops emoji, splits on sentence ends (aware of abbreviations, initials, numbers and list markers) and merges short sentences for more natural TTS.
 - **Text-only tags:** `{{name}}` tags in the LLM output are returned as text but never spoken, e.g. to trigger animations.
-- **One library, one ggml:** llama.cpp and qwentts.cpp are linked statically into `llmvoice` (`llmvoice.so` / `.dll` / `.dylib`), which exports only the `llmvoice*` C functions.
+- **One library:** llama.cpp is linked statically into `llmvoice` (`llmvoice.so` / `.dll` / `.dylib`), which exports only the `llmvoice*` C functions.
 - **Cancellable:** `llmvoiceCancel` stops every stage, e.g. when the user interrupts.
 
 ## Getting started
 
-Download a release or build from source. Either way, the [models](#models) are a separate download (4 GB).
+Download a release or build from source. Either way, the [models](#models) are a separate download (6 GB).
 
 ### Download
 
@@ -34,7 +34,7 @@ Unpack, download the models into the same folder and [run](#run) `./llmvoice_cpp
 
 - CMake ≥ 3.20, Ninja, Git
 - C++23 compiler (the presets use Clang) with a standard library that has `<print>`, e.g. libstdc++ ≥ 14
-- Disk space: 4 GB for the models, 1 GB for the build
+- Disk space: 6 GB for the models, 1 GB for the build
 
 Ubuntu 24.04:
 
@@ -56,14 +56,8 @@ From the repo root, or the folder of the unpacked release:
 
 ```sh
 curl -fL --create-dirs -o models/Qwen3-4B-GGUF/Qwen3-4B-Q4_K_M.gguf https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf
-curl -fL --create-dirs -o models/Qwen3-TTS-GGUF/qwen-tokenizer-12hz-Q4_K_M.gguf https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF/resolve/main/qwen-tokenizer-12hz-Q4_K_M.gguf
-curl -fL --create-dirs -o models/Qwen3-TTS-GGUF/qwen-talker-1.7b-voicedesign-Q4_K_M.gguf https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF/resolve/main/qwen-talker-1.7b-voicedesign-Q4_K_M.gguf
-```
-
-Voice cloning only (1.2 GB):
-
-```sh
-curl -fL --create-dirs -o models/Qwen3-TTS-GGUF/qwen-talker-1.7b-base-Q4_K_M.gguf https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF/resolve/main/qwen-talker-1.7b-base-Q4_K_M.gguf
+curl -fL --create-dirs -o models/VoxCPM2-GGUF/VoxCPM2-Q8_0.gguf https://huggingface.co/ggml-org/VoxCPM2-GGUF/resolve/main/VoxCPM2-Q8_0.gguf
+curl -fL --create-dirs -o models/VoxCPM2-GGUF/mmproj-VoxCPM2-BF16.gguf https://huggingface.co/ggml-org/VoxCPM2-GGUF/resolve/main/mmproj-VoxCPM2-BF16.gguf
 ```
 
 Other LLMs: `.llmModelPath` accepts any chat GGUF supported by llama.cpp, see [LLM](docs/integration.md#llm).
@@ -90,7 +84,7 @@ Chat REPL. Prompts for TTS mode and voice, then speaks replies on the default au
 
 | Command | Effect |
 |---|---|
-| `/tts-mode <off\|base\|voice-design>` | `voice-design`: describe a voice; `base`: clone a WAV (transcript optional, but improves fidelity); `off`: text only |
+| `/tts-mode <off\|base\|voice-design>` | `voice-design`: describe a voice; `base`: clone a WAV; `off`: text only |
 | `/save-voice <dir> [text]` | save the next reply (or speak `text`) as `sample.wav` + `transcript.txt`, to clone with `base` |
 | `/add-system-message <msg>`, `/clear [system prompt]`, `/history` | manage the chat history |
 | `/think <on\|off>` | reasoning before answering (off: faster first audio, lower answer quality) |
@@ -119,9 +113,8 @@ Minimal pipeline run (`playAudio` and `sleepMs` are placeholders):
 LlmvoiceConfig config = {
     .llmModelPath = "models/Qwen3-4B-GGUF/Qwen3-4B-Q4_K_M.gguf",
     .llmContextSize = 8192,
-    .ttsTalkerPath = "models/Qwen3-TTS-GGUF/qwen-talker-1.7b-voicedesign-Q4_K_M.gguf",
-    .ttsCodecPath = "models/Qwen3-TTS-GGUF/qwen-tokenizer-12hz-Q4_K_M.gguf",
-    .ttsMode = 1,   // 0 = Base (cloning), 1 = VoiceDesign; must match the talker model
+    .ttsTalkerPath = "models/VoxCPM2-GGUF/VoxCPM2-Q8_0.gguf",
+    .ttsCodecPath = "models/VoxCPM2-GGUF/mmproj-VoxCPM2-BF16.gguf",
 };
 
 LlmvoiceHandle* voice = llmvoiceCreate(&config);
@@ -139,7 +132,7 @@ if (voice == NULL
 char text[256];
 float pcm[1024];
 while (!llmvoiceIsDone(voice)) {
-    size_t frames = llmvoicePollPcm(voice, pcm, 1024);           // mono float, 24 kHz
+    size_t frames = llmvoicePollPcm(voice, pcm, 1024);           // mono float, 48 kHz
     size_t bytes = llmvoicePollText(voice, text, sizeof text);   // UTF-8, not NUL-terminated
     playAudio(pcm, frames);
     fwrite(text, 1, bytes, stdout);
@@ -154,7 +147,7 @@ if (llmvoiceLastError()[0] != '\0') {   // set by llmvoiceIsDone if a stage fail
 llmvoiceDestroy(voice);
 ```
 
-Voice cloning: `.ttsMode = 0`, the base talker and `llmvoiceCreateTtsBaseContext(voice, wavPath, transcriptPath)`. `/save-voice` in the REPL creates a sample.
+Voice cloning: `llmvoiceCreateTtsBaseContext(voice, wavPath, NULL)` instead of `llmvoiceCreateTtsVoiceDesignContext`. `/save-voice` in the REPL creates a sample.
 
 ## Contributing
 

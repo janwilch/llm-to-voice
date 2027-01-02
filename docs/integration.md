@@ -23,7 +23,8 @@ For runtime loading (`dlopen`, `LoadLibrary`, P/Invoke), the library alone is su
 
 - All steps block; 2 and 5 take seconds. Run them on a background thread, one at a time.
 - Vulkan: the first launch on a machine takes considerably longer, as the driver compiles and caches the shaders.
-- `.ttsMode` is fixed per handle. Changing it requires a new handle, which reloads all models.
+- `llmvoiceCreateTtsVoiceDesignContext` generates a sample of the voice, so it blocks for a few seconds of speech generation.
+- One handle supports both voice design and cloning.
 - Each handle loads its own copy of the models. Share one handle between characters, see [Chat history](#chat-history).
 - `llmvoiceDestroy` also blocks.
 
@@ -160,8 +161,7 @@ This reprocesses the entire history.
 
 - Restoring processes the whole history; duration grows with its length.
 - If the history exceeds 80% of `.llmContextSize`, the oldest exchanges are removed permanently. The system prompt is kept.
-- Characters sharing a handle share `.ttsMode`.
-- VoiceDesign: a consistent voice requires the same seed and description.
+- VoiceDesign: the same seed and description give the same voice. To avoid designing it again on every switch, save a spoken reply as a WAV once (`/save-voice` in the REPL) and use `llmvoiceCreateTtsBaseContext`.
 
 ## Latency
 
@@ -200,6 +200,6 @@ Time to first audio = LLM time for the first segment + TTS time for its first ch
 | `failed to parse the chat template of the model`, `failed to format chat history` | chat template not supported by llama.cpp, or it rejects this order of messages |
 | `the chat template of the model does not support system messages after the system prompt` | model only supports a system prompt at the start, see [LLM](#llm) |
 | `llmvoiceWarmup` fails | no voice set |
-| Voice changes between segments | negative seed (= random per segment) |
+| Audio plays at half speed | the device runs at 24 kHz; use `LLMVOICE_PCM_SAMPLE_RATE` (48 kHz) |
 | Crash in submit, cancel or destroy | concurrent `llmvoicePollPcm` |
 | Stale `llmvoiceLastError` after cancel | `llmvoiceIsDone` does not update it after a cancel |

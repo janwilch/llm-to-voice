@@ -83,11 +83,13 @@ firstAudio=$(logged 'first audio after ([0-9.]+) s')
 # LLM: pipeline, then alone
 firstToken=$(logged 'LLM: [0-9]+ tokens, first after ([0-9.]+) s' | sed -n 2p)
 tokenRates=$(logged 'LLM: .* ([0-9.]+) tokens\/s')
-# TTS, one line per segment: warmup, the fixed text, then the pipeline
-rtfs=$(logged '\[Perf\] Total .*RTF ([0-9.]+)')
-pipelineRtfs=$(sed -n '3,$p' <<< "$rtfs" | paste -sd ' ' -)
+voice=$(logged 'voice designed in ([0-9.]+) s')
+# TTS, one line per segment: the fixed text, then the pipeline
+rtfs=$(logged 'TTS: .*RTF ([0-9.]+)')
+ttsFirstAudio=$(logged 'TTS: .*first after ([0-9.]+) s' | sed -n 1p)
+pipelineRtfs=$(sed -n '2,$p' <<< "$rtfs" | paste -sd ' ' -)
 
-for value in "$load" "$warmup" "$firstAudio" "$firstToken" "$(sed -n 2p <<< "$tokenRates")" "$pipelineRtfs"; do
+for value in "$load" "$voice" "$warmup" "$firstAudio" "$firstToken" "$(sed -n 2p <<< "$tokenRates")" "$pipelineRtfs"; do
     [ -n "$value" ] || fail "timings are missing in $out/llmvoice.log"
 done
 
@@ -101,10 +103,12 @@ cat > results.md <<EOF
 | CPU | ${cpu:-unknown}, $(nproc) threads |
 | TTS backend | $(logged 'Talker backend: ([^ (]+)') |
 | Model load | $load s |
+| Voice design | $voice s |
 | Warmup | $warmup s |
 | LLM alone: first token | $firstToken s |
 | LLM alone: speed | $(sed -n 2p <<< "$tokenRates") tokens/s |
-| TTS alone: real-time factor¹ | $(sed -n 2p <<< "$rtfs") |
+| TTS alone: first audio | $ttsFirstAudio s |
+| TTS alone: real-time factor¹ | $(sed -n 1p <<< "$rtfs") |
 | Pipeline: first audio | $firstAudio s |
 | Pipeline: LLM speed | $(sed -n 1p <<< "$tokenRates") tokens/s |
 | Pipeline: TTS real-time factor¹, per segment | $pipelineRtfs |
