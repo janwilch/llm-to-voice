@@ -32,7 +32,7 @@ public:
 
     /// @brief Runs a streaming LLM call, passing on each piece as it is generated.
     /// @param prompt The LLM prompt.
-    /// @param output Receives the generated text, without the markers around the reasoning.
+    /// @param output Receives the generated text, without the markers around the reasoning and without whitespace before the answer.
     /// @param noThink Suppresses the model's reasoning block, if its chat template supports that.
     /// @param maxTokens The maximum number of generated response tokens.
     virtual void synthesize(const std::string& prompt, const LlmOutput& output, bool noThink, int32_t maxTokens) = 0;

@@ -1,9 +1,7 @@
 #pragma once
 
-#include <algorithm>
 #include <cstddef>
 #include <string>
-#include <utility>
 #include <vector>
 
 enum class ChatRole {
@@ -28,16 +26,6 @@ struct ChatMessage {
             return "assistant";
     }
     return "user";
-}
-
-/// @brief Appends a generated reply as it is meant to be kept in the history.
-/// @param answer The reply without its reasoning: most models expect only the final answers in earlier turns.
-/// @param reasoned Whether the model reasoned. The answer then follows after blank lines, which are removed.
-inline void appendReply(std::vector<ChatMessage>& history, std::string answer, const bool reasoned) {
-    if (reasoned) {
-        answer.erase(0, std::min(answer.find_first_not_of('\n'), answer.size()));
-    }
-    history.push_back({ .role = ChatRole::Assistant, .content = std::move(answer) });
 }
 
 /// @brief Removes the oldest exchange, i.e. everything between the system prompt at [0] and the next exchange.

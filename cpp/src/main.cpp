@@ -635,11 +635,7 @@ private:
 
         ThinkingIndicator indicator;
 
-        const auto show = [&](std::string_view piece) {
-            if (text.empty()) {
-                // the answer follows the reasoning after blank lines
-                piece.remove_prefix(std::min(piece.find_first_not_of(" \r\n"), piece.size()));
-            }
+        const auto show = [&](const std::string_view piece) {
             if (piece.empty()) {
                 return;
             }

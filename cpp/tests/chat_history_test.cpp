@@ -1,4 +1,4 @@
-// Pins how the chat history is kept: replies and dropping old exchanges.
+// Pins how the chat history is kept: dropping old exchanges.
 
 #include "../src/llm/ChatHistory.hpp"
 
@@ -16,23 +16,6 @@ static std::vector<std::string> contents(const std::vector<ChatMessage>& history
         result.push_back(message.content);
     }
     return result;
-}
-
-TEST_CASE("blank lines between the reasoning and the answer are not kept") {
-    std::vector<ChatMessage> history;
-    appendReply(history, "\n\nHello.\n", true);
-    appendReply(history, "\n\n", true);
-    appendReply(history, "", true);
-
-    CHECK(contents(history) == std::vector<std::string> { "Hello.\n", "", "" });
-}
-
-TEST_CASE("a reply without reasoning stays as it is") {
-    std::vector<ChatMessage> history;
-    appendReply(history, "\nThe <think> tag marks reasoning.", false);
-
-    CHECK(contents(history) == std::vector<std::string> { "\nThe <think> tag marks reasoning." });
-    CHECK(history[0].role == Assistant);
 }
 
 TEST_CASE("the oldest exchange is dropped, keeping the system prompt") {

@@ -150,7 +150,7 @@ LLMVOICE_API int llmvoiceSubmitPipeline(LlmvoiceHandle*, const char* promptUtf8,
 
 /// @brief Submit a prompt to run only through the LLM and optionally the segmenter.
 /// Only `pollText` and `llmvoicePollReasoning` will yield output.
-/// @param segment true: cleaned segments (no emoji). false: raw tokens; after reasoning, the answer can start with blank lines.
+/// @param segment true: cleaned segments (no emoji). false: raw tokens, without whitespace before the answer.
 /// @param noThink See `llmvoiceSubmitPipeline`.
 /// @param maxTokens See `llmvoiceSubmitPipeline`.
 /// @return 0 on success, non-0 otherwise.

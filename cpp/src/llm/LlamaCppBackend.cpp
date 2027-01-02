@@ -401,14 +401,12 @@ public:
         struct CommitReply {
             decltype(_history)& history;
             std::string answer;
-            bool reasoned;
             ~CommitReply() {
-                appendReply(history, std::move(answer), reasoned);
+                history.push_back({ .role = ChatRole::Assistant, .content = std::move(answer) });
             }
         } reply {
             .history = _history,
-            .answer = "",
-            .reasoned = false
+            .answer = ""
         };
 
         // however the synthesis ends, it is no longer thinking
@@ -428,12 +426,8 @@ public:
             chatPrompt.opensThinking
         };
 
-        const auto updateThinking = [&] {
-            _thinking = markers.thinking();
-            reply.reasoned |= markers.thinking();
-        };
         const auto emit = [&](LlmPiece piece) {
-            updateThinking();
+            _thinking = markers.thinking();
             if (piece.text.empty()) {
                 return;
             }
@@ -442,7 +436,7 @@ public:
             }
             output(std::move(piece));
         };
-        updateThinking(); // the prompt can already open the reasoning block
+        _thinking = markers.thinking(); // the prompt can already open the reasoning block
 
         llama_token next = llama_sampler_sample(_sampler.get(), _context.get(), -1);
         const auto firstToken = Clock::now();

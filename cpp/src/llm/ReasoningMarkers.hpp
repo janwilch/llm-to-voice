@@ -2,12 +2,13 @@
 
 #include "LlmPiece.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <utility>
 #include <vector>
 
-/// @brief Separates the model's reasoning from its answer and removes the markers around it.
+/// @brief Separates the model's reasoning from its answer. Removes the markers around the reasoning and any whitespace before the answer, e.g. the blank lines that usually follow the reasoning.
 /// Compares tokens, as markers can consist of several, and those that are control tokens have no text.
 class ReasoningMarkers {
     std::vector<int32_t> _start;
@@ -17,6 +18,23 @@ class ReasoningMarkers {
     /// @brief The beginning of a marker, held back until the next token decides.
     std::vector<int32_t> _heldTokens;
     std::string _heldText;
+
+    bool _answerStarted = false;
+
+    /// @brief Takes the text that was held back.
+    LlmPiece release() {
+        _heldTokens.clear();
+        return { .text = std::exchange(_heldText, {}), .reasoning = _thinking };
+    }
+
+    /// @brief Removes whitespace before the answer, which can span several pieces.
+    LlmPiece trimmed(LlmPiece piece) {
+        if (!piece.reasoning && !_answerStarted) {
+            piece.text.erase(0, std::min(piece.text.find_first_not_of(" \t\r\n"), piece.text.size()));
+            _answerStarted = !piece.text.empty();
+        }
+        return piece;
+    }
 
 public:
     /// @param thinking Whether the prompt already opened the reasoning block.
@@ -35,10 +53,10 @@ public:
         LlmPiece out { .text = "", .reasoning = _thinking };
         if (!continues()) {
             // not a marker after all, but the token can start another one
-            out = finish();
+            out = release();
             if (!continues()) {
                 out.text += text;
-                return out;
+                return trimmed(std::move(out));
             }
         }
 
@@ -49,13 +67,12 @@ public:
             _heldText.clear();
             _thinking = !_thinking;
         }
-        return out;
+        return trimmed(std::move(out));
     }
 
     /// @brief End of output.
     /// @return The text that was held back, can be empty.
     LlmPiece finish() {
-        _heldTokens.clear();
-        return { .text = std::exchange(_heldText, {}), .reasoning = _thinking };
+        return trimmed(release());
     }
 };

@@ -224,3 +224,36 @@ TEST_CASE("the text of a marker in other tokens is not a marker") {
     CHECK_FALSE(piece.reasoning);
     CHECK_FALSE(markers.thinking());
 }
+
+TEST_CASE("whitespace before the answer is removed, however it is split") {
+    const auto answer = [](const bool reasons, const std::vector<std::string>& pieces) {
+        ReasoningMarkers markers({ 1 }, { 2 }, false);
+        std::string out;
+        if (reasons) {
+            markers.feed(1, "<think>");
+            CHECK(markers.feed(5, "\nhmm\n").text == "\nhmm\n"); // the reasoning stays as it is
+            markers.feed(2, "</think>");
+        }
+        for (const std::string& piece : pieces) {
+            out += markers.feed(5, piece).text;
+        }
+        return out + markers.finish().text;
+    };
+
+    for (const bool reasons : { true, false }) {
+        CAPTURE(reasons);
+        CHECK(answer(reasons, { "Hi.", "\n\n", " Bye.\n" }) == "Hi.\n\n Bye.\n");
+        CHECK(answer(reasons, { "\nHi." }) == "Hi.");
+        CHECK(answer(reasons, { "\n\n", "\r\n", " \t", " Hi.", "\nBye." }) == "Hi.\nBye.");
+        CHECK(answer(reasons, { "\n\n" }).empty());
+    }
+}
+
+TEST_CASE("whitespace around reasoning in the middle of an answer is kept") {
+    ReasoningMarkers markers({ 1 }, { 2 }, false);
+    std::string answer = markers.feed(5, "Start ").text;
+    markers.feed(1, "<think>");
+    markers.feed(2, "</think>");
+    answer += markers.feed(5, " end.").text;
+    CHECK(answer == "Start  end.");
+}
