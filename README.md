@@ -32,7 +32,7 @@ Unpack, download the models into the same folder and [run](#run) `./llmvoice_cpp
 
 ### Build requirements
 
-- CMake ≥ 3.20, Ninja, Git
+- CMake ≥ 3.20 (`release-vulkan`: ≥ 3.22.1), Ninja, Git
 - C++23 compiler (the presets use Clang) with a standard library that has `<print>`, e.g. libstdc++ ≥ 14
 - Disk space: 6 GB for the models, 1 GB for the build
 
@@ -40,14 +40,14 @@ Ubuntu 24.04:
 
 ```sh
 sudo apt-get install git curl cmake ninja-build clang g++-14      # g++-14 provides libstdc++ 14, also for Clang
-sudo apt-get install libvulkan-dev glslc spirv-headers            # release-vulkan only
+sudo apt-get install libvulkan-dev python3                        # release-vulkan only
 ```
 
 Windows ([MSYS2](https://www.msys2.org/) CLANG64 shell, also for the steps below):
 
 ```sh
 pacman -S git mingw-w64-clang-x86_64-{clang,cmake,ninja}
-pacman -S mingw-w64-clang-x86_64-{vulkan-headers,vulkan-loader,shaderc,spirv-headers}   # release-vulkan only
+pacman -S mingw-w64-clang-x86_64-{vulkan-headers,vulkan-loader,python}   # release-vulkan only
 ```
 
 ### Models

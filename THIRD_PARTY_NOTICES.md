@@ -151,6 +151,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Shaderc, glslang and SPIRV-Tools
+
+https://github.com/google/shaderc — linked into the Vulkan builds of `llmvoice` only. Built from source by llama.cpp. The license texts are in `LICENSE-shaderc`, which is part of the Vulkan release zips and of [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/87ef6595c49b65301640336671e7324e366ea6ef/licenses/LICENSE-shaderc).
+
 ## CLI11
 
 https://github.com/CLIUtils/CLI11 — linked into the `llmvoice_cpp` command-line tool only.

@@ -36,7 +36,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang g++-14 ninja-build
           if [ "${{ matrix.preset }}" = release-vulkan ]; then
-            sudo apt-get install -y libvulkan-dev glslc spirv-headers
+            sudo apt-get install -y libvulkan-dev python3
           fi
 
       - name: Install toolchain (Windows, MSYS2 CLANG64)
@@ -52,8 +52,7 @@ jobs:
             mingw-w64-clang-x86_64-ninja
             mingw-w64-clang-x86_64-vulkan-headers
             mingw-w64-clang-x86_64-vulkan-loader
-            mingw-w64-clang-x86_64-shaderc
-            mingw-w64-clang-x86_64-spirv-headers
+            mingw-w64-clang-x86_64-python
 
       # GGML_NATIVE=OFF: target any x86-64 CPU with AVX2, not just those like the runner's.
       - name: Configure
@@ -78,6 +77,9 @@ jobs:
           fi
           mkdir package
           cp $files src/llmvoice.h ../LICENSE ../THIRD_PARTY_NOTICES.md package/
+          if [ "${{ matrix.preset }}" = release-vulkan ]; then
+            cp $build/_deps/llama_cpp-src/licenses/LICENSE-shaderc package/
+          fi
           cd package
           cmake -E tar cf "../llmvoice-${{ matrix.os-name }}-${{ matrix.preset }}.zip" --format=zip -- *
 
