@@ -120,8 +120,12 @@ FetchContent_MakeAvailable(llama_cpp qwentts_cpp)
 # dependency if it is installed on the build machine.
 set(LLAMA_BUILD_COMMON ON)
 set(LLAMA_OPENSSL OFF)
+# Vendored code builds at the standard it was written and tested against: clang
+# rejects parts of llama.cpp as C++23.
+set(CMAKE_CXX_STANDARD 17)
 add_subdirectory(${llama_cpp_SOURCE_DIR}/ggml ${CMAKE_BINARY_DIR}/ggml EXCLUDE_FROM_ALL)
 add_subdirectory(${llama_cpp_SOURCE_DIR} ${llama_cpp_BINARY_DIR} EXCLUDE_FROM_ALL)
+set(CMAKE_CXX_STANDARD 23)
 
 # qwentts.cpp's own CMakeLists.txt is not used. It adds its ggml
 # unconditionally, resolves paths through ${CMAKE_SOURCE_DIR} (which is this
