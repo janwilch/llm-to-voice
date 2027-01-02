@@ -18,10 +18,10 @@ epsilon), cosine 1.0.
  3 files changed, 105 insertions(+)
 
 diff --git a/src/ggml-cpu/ggml-cpu.c b/src/ggml-cpu/ggml-cpu.c
-index 87a329f2..f2def0bf 100644
+index b9f67bab7..0891ad10c 100644
 --- a/src/ggml-cpu/ggml-cpu.c
 +++ b/src/ggml-cpu/ggml-cpu.c
-@@ -3095,6 +3095,53 @@ static int ggml_cpu_try_fuse_ops(
+@@ -3300,6 +3300,53 @@ static int ggml_cpu_try_fuse_ops(
          }
      }
  
@@ -76,11 +76,11 @@ index 87a329f2..f2def0bf 100644
  }
  
 diff --git a/src/ggml-cpu/ops.cpp b/src/ggml-cpu/ops.cpp
-index 266261c5..99d6fb10 100644
+index f1886918c..101157012 100644
 --- a/src/ggml-cpu/ops.cpp
 +++ b/src/ggml-cpu/ops.cpp
-@@ -7006,6 +7006,59 @@ static inline int64_t ggml_wrap_around(int64_t coord, int64_t size) {
-     return (coord  + size) % size; // adding size avoids negative number weirdness
+@@ -7367,6 +7367,59 @@ static inline int64_t ggml_wrap_around(int64_t coord, int64_t size) {
+     return ((coord % size) + size) % size;
  }
  
 +// ggml_compute_forward_snake_fused
@@ -140,10 +140,10 @@ index 266261c5..99d6fb10 100644
  //
  // Scatter-add columns [K*OC, T_in] -> signal [T_out, OC]
 diff --git a/src/ggml-cpu/ops.h b/src/ggml-cpu/ops.h
-index 4c1642a6..ac15a716 100644
+index 22017df70..2219b7254 100644
 --- a/src/ggml-cpu/ops.h
 +++ b/src/ggml-cpu/ops.h
-@@ -69,6 +69,11 @@ void ggml_compute_forward_im2col(const struct ggml_compute_params * params, stru
+@@ -67,6 +67,11 @@ void ggml_compute_forward_im2col(const struct ggml_compute_params * params, stru
  void ggml_compute_forward_im2col_back_f32(const struct ggml_compute_params * params, struct ggml_tensor * dst);
  void ggml_compute_forward_im2col_3d(const struct ggml_compute_params * params, struct ggml_tensor * dst);
  void ggml_compute_forward_col2im_1d(const struct ggml_compute_params * params, struct ggml_tensor * dst);

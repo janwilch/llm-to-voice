@@ -7,7 +7,7 @@ Setup: [README](README.md#getting-started). The tests do not need the models.
 ```
 cpp/
 ├── CMakeLists.txt      dependency setup (one shared ggml) and targets
-├── patches/            patches applied to the fetched ggml and llama.cpp
+├── patches/            patches applied to the ggml in the fetched llama.cpp
 ├── src/
 │   ├── llmvoice.h      public C API
 │   ├── llmvoice.cpp    sessions, worker threads and polling

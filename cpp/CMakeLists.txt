@@ -30,11 +30,11 @@ include(FetchContent)
 # one runtime between the LLM and the TTS is the point.
 # So there is exactly one ggml, and both link it.
 #
-# Which one: llama.cpp's, plus the two patches qwentts.cpp's ggml fork carries
-# on top of upstream (patches/ggml/0001, 0002). llama.cpp is where ggml
-# development happens, so its copy is the newest; the fork is upstream + those
-# two commits and nothing else, verified against upstream's history rather than
-# by diff. patches/ggml/0003 and 0004 are our own clang build fixes.
+# Which one: llama.cpp's, plus the CPU patch that qwentts.cpp's ggml fork
+# carries on top of upstream (patches/ggml/0001). The fork's second patch, a
+# conv_1d fix, is not needed: upstream has an equivalent. llama.cpp is where
+# ggml development happens, so its copy is the newest. patches/ggml/0003 is our
+# own clang build fix.
 
 # Static, position-independent: everything folds into one library for Unity,
 # so there is no separate ggml.dll for another native plugin to clash with, and
@@ -89,16 +89,11 @@ endif()
 FetchContent_Declare(
   llama_cpp
   GIT_REPOSITORY https://github.com/ggml-org/llama.cpp.git
-  GIT_TAG        982937a3337f7e97ef08fd5603f4157575ece7e1
+  GIT_TAG        87ef6595c49b65301640336671e7324e366ea6ef
   PATCH_COMMAND  ${CMAKE_COMMAND}
                    -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
                    -DPATCH_DIR=${CMAKE_CURRENT_SOURCE_DIR}/patches/ggml
                    -DPATCH_ROOT=ggml
-                   -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/apply-patches.cmake
-        COMMAND  ${CMAKE_COMMAND}
-                   -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
-                   -DPATCH_DIR=${CMAKE_CURRENT_SOURCE_DIR}/patches/llama
-                   -DPATCH_ROOT=.
                    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/apply-patches.cmake
   SOURCE_SUBDIR  _populate_only
 )
@@ -106,7 +101,7 @@ FetchContent_Declare(
 FetchContent_Declare(
   qwentts_cpp
   GIT_REPOSITORY https://github.com/ServeurpersoCom/qwentts.cpp.git
-  GIT_TAG        779c7cb13a71ab7e39d543a332a56612670ff565
+  GIT_TAG        e793d739ad45af5779dac91e006aa20ca7520df6
   # Its ggml submodule is the fork we replaced; do not fetch it at all.
   GIT_SUBMODULES ""
   SOURCE_SUBDIR  _populate_only
